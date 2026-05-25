@@ -19,7 +19,7 @@ echo "=== Building Server ==="
 make -C "$ROOT_DIR/server"
 
 echo "=== Starting Server ==="
-pkill -f zappy || true
+pkill -f "./zappy -p"  || true
 sleep 1
 # Run the server from its own directory so it finds its assets/certs
 (cd "$ROOT_DIR/server" && ./zappy -p 8674 -x 10 -y 10 -n team1 -c 20 -f 10 > "$ROOT_DIR/logs/server_log_normal_probe_fifteen_clients.txt" 2>&1 &)
