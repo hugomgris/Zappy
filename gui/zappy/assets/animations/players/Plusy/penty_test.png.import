@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://u1yj2n4ifhka"
-path="res://.godot/imported/cily_test_frame.png-459c913446cb5c22201afdaeb10c6764.ctex"
+uid="uid://8x4qee322ru3"
+path="res://.godot/imported/penty_test.png-ea7a3e2d7465823c9023072a08a68d51.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/animations/players/Cily/cily_test_frame.png"
-dest_files=["res://.godot/imported/cily_test_frame.png-459c913446cb5c22201afdaeb10c6764.ctex"]
+source_file="res://assets/animations/players/penty/penty_test.png"
+dest_files=["res://.godot/imported/penty_test.png-ea7a3e2d7465823c9023072a08a68d51.ctex"]
 
 [params]
 
