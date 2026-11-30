@@ -28,13 +28,13 @@ sleep 1 # Wait a moment for the server to fully start and bind the port
 
 echo "=== Building Client ==="
 for i in {1..15}; do
-    "$ROOT_DIR/client/client" localhost 8674 team1 2> "$ROOT_DIR/logs/[CLIENT-team1-${i}]---[teams=2][clients=15][fork=YES].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 2> "$ROOT_DIR/logs/[CLIENT-team1-${i}]---[teams=2][clients=15][fork=YES].txt" &
     sleep 0.5
 done
 
 for i in {1..14}; do
-    "$ROOT_DIR/client/client" localhost 8674 team2 2> "$ROOT_DIR/logs/[CLIENT-team2-${i}]---[teams=2][clients=15][fork=YES].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team2 2> "$ROOT_DIR/logs/[CLIENT-team2-${i}]---[teams=2][clients=15][fork=YES].txt" &
     sleep 0.5
 done
-"$ROOT_DIR/client/client" localhost 8674 team2 2> "$ROOT_DIR/logs/[CLIENT-team2-15]---[teams=2][clients=15][fork=YES].txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8674 -n team2 2> "$ROOT_DIR/logs/[CLIENT-team2-15]---[teams=2][clients=15][fork=YES].txt" &
 wait
