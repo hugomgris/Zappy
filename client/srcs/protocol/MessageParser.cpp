@@ -1,6 +1,7 @@
 #include "MessageParser.hpp"
 #include "../helpers/Logger.hpp"
 #include "../../incs/third_party/json.hpp"
+#include "../../incs/CheckedParse.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +10,7 @@
 using json = nlohmann::json;
 
 ServerMessage MessageParser::parse(const std::string& raw) {
-	std::cout << raw << std::endl;
+	Logger::debug("RX: " + raw);
 	ServerMessage msg;
 	msg.raw = raw;
 
@@ -133,12 +134,13 @@ ServerMessage MessageParser::parse(const std::string& raw) {
 	if (msg.type == MsgType::Broadcast) {
 		if (!msg.arg.empty())
 			msg.messageText = msg.arg;
-		if (!msg.status.empty())
-			try {
-				msg.broadcastDirection = std::stoi(msg.status);
-			} catch (...) {
+		if (!msg.status.empty()) {
+			std::optional<int> direction = parseInt(msg.status, 0, 8);
+			if (direction)
+				msg.broadcastDirection = *direction;
+			else
 				Logger::warn("Failed to parse message direction: " + msg.status);
-			}
+		}
 	}
 
 	if (msg.type == MsgType::GameEnd) {
@@ -150,8 +152,13 @@ ServerMessage MessageParser::parse(const std::string& raw) {
 
 	// connect_nbr case
 	if (msg.type == MsgType::Response && msg.cmd == "connect_nbr") {
-		if (root.contains("arg") && root.at("arg").is_string())
-			msg.connectNbr = std::stoi(root.at("arg").get<std::string>());
+		if (root.contains("arg") && root.at("arg").is_string()) {
+			std::optional<int> slots = parseInt(root.at("arg").get<std::string>(), 0);
+			if (slots)
+				msg.connectNbr = *slots;
+			else
+				Logger::warn("Failed to parse connect_nbr value: " + root.at("arg").get<std::string>());
+		}
 	}
 	
 	return msg;

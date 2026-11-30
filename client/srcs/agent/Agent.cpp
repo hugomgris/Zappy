@@ -7,6 +7,7 @@ Agent::Agent(const std::string& host, const int port, const std::string& teamNam
 	 _sender(_ws), _behavior(_sender, _state, _teamName) {
 		_state.serverHost = host;
 		_state.serverPort = port;
+		_state.serverKey = key;
 	 }
 
 Agent::~Agent() {
