@@ -1,0 +1,15 @@
+# Normalise line endings: LF in the repo and in checkouts (grading is on Linux,
+# CRLF breaks shell scripts and Makefiles).
+* text=auto eol=lf
+
+# Binary assets
+*.png  binary
+*.jpg  binary
+*.webp binary
+*.psd  binary
+*.ai   binary
+*.dwg  binary
+*.blend binary
+*.glb  binary
+*.pdf  binary
+*.a    binary

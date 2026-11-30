@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Windows (Git Bash) front-end for the Zappy WSL clone. It REUSES run_scripts/*.sh (run inside WSL)
+# and adds: working build, optional clock start, optional Windows GUI, stop, logs, sync.
+# Usage: ./run_scripts_windows/zappy.sh help
+export MSYS_NO_PATHCONV=1
+
+WSL_ROOT='~/zappy'                                   # literal ~, expanded by WSL
+WIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GODOT="$WIN_ROOT/godot_engine/Godot_v4.7.1-stable_win64.exe"
+PORT=8674
+DISTRO=Ubuntu
+CFLAGS_SERVER='-std=gnu17 -Werror -Wextra -Wall -g -O0 -Ithird_party/openssl_build/include -Ithird_party/cJSON -Iinc -DUSE_SSL'
+
+w() { wsl --cd "$WSL_ROOT" -e "$@"; }
+
+usage() {
+cat <<EOF
+zappy.sh <command>
+  list                      scenarios available (run_scripts/*.sh in WSL)
+  up <scenario> [--gui]     stop old run, build, run the scenario in THIS terminal (Ctrl-C stops it).
+                            --gui also opens the Windows GUI once the server port is up.
+  start                     start the server clock (SIGUSR1, toggles!). Needed for observer_* scenarios.
+  gui [--editor]            open the Godot GUI / editor
+  build                     build server (gnu17 workaround) + client
+  down                      kill server + clients
+  status                    processes + port
+  logs                      list newest logs;  logs tail [N] = last N lines of newest server log
+  logs open                 open the logs folder in Explorer
+  clean-logs                run_scripts/clean_logs.sh
+  sync                      pull committed work from the Windows repo into the WSL clone
+Scenario = script name without .sh, e.g.:  ./run_scripts_windows/zappy.sh up 1_team_1_client_easy --gui
+EOF
+}
+
+build() {
+  echo "=== build server ===";  w make -C server CFLAGS="$CFLAGS_SERVER" || return 1
+  echo "=== build client ===";  w make -C client || return 1
+}
+
+down() { w pkill -f 'zappy -p' >/dev/null 2>&1; w pkill -x client >/dev/null 2>&1; return 0; }
+
+wait_port() {   # up to 120 s
+  for _ in $(seq 1 60); do
+    w bash -c "ss -ltn | grep -q ':$PORT '" 2>/dev/null && return 0
+    sleep 2
+  done
+  return 1
+}
+
+gui() {
+  [ -x "$GODOT" ] || { echo "Godot not found: $GODOT"; return 1; }
+  if [ "$1" = "--editor" ]; then "$GODOT" --editor --path "$WIN_ROOT/gui/zappy" &
+  else "$GODOT" --path "$WIN_ROOT/gui/zappy" & fi
+}
+
+cmd=$1; shift
+case "$cmd" in
+  list)   w bash -c 'ls run_scripts/*.sh | xargs -n1 basename | sed "s/\.sh$//"' ;;
+  build)  build ;;
+  down)   down; echo "stopped" ;;
+  start)  w bash -c 'cd server && ./run.sh' ;;
+  gui)    gui "$@" ;;
+  status) w bash -c "pgrep -a zappy; echo clients: \$(pgrep -xc client); ss -ltn | grep ':$PORT ' || echo 'port $PORT free'" ;;
+  clean-logs) w ./run_scripts/clean_logs.sh ;;
+  sync)   w git pull "/mnt/c${WIN_ROOT#/c}" "$(git -C "$WIN_ROOT" branch --show-current)" ;;
+  logs)
+    case "$1" in
+      open) explorer.exe "\\\\wsl\$\\$DISTRO$(w bash -c 'echo -n $HOME' | tr '/' '\\')\\zappy\\logs" ;;
+      tail) w bash -c "f=\$(ls -t logs/*SERVER* logs/*server* 2>/dev/null | head -1); echo \"== \$f\"; tail -n ${2:-40} \"\$f\"" ;;
+      *)    w bash -c 'ls -lt logs | head -30' ;;
+    esac ;;
+  up)
+    s=$1; shift
+    [ -n "$s" ] || { usage; exit 1; }
+    use_gui=0; [ "$1" = "--gui" ] && use_gui=1
+    w test -f "run_scripts/$s.sh" || { echo "no such scenario: $s (try: list)"; exit 1; }
+    down; sleep 1
+    build || { echo "BUILD FAILED"; exit 1; }
+    w mkdir -p logs
+    # scripts that already call server/run.sh start the clock themselves
+    if w grep -q 'run.sh' "run_scripts/$s.sh"; then self_start=1; else self_start=0; fi
+    (
+      wait_port || exit 0
+      [ $use_gui = 1 ] && { sleep 3; gui; }
+      if [ $self_start = 0 ]; then
+        echo ">>> clock is PAUSED (this scenario does not start it). When clients+GUI are connected run:"
+        echo ">>>   ./run_scripts_windows/zappy.sh start"
+      fi
+    ) &
+    trap 'echo; echo "stopping..."; down' INT TERM
+    w ./run_scripts/$s.sh
+    down ;;
+  help|"") usage ;;
+  *) echo "unknown command: $cmd"; usage; exit 1 ;;
+esac

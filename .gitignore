@@ -10,6 +10,9 @@
 # Mono/C# crash dumps
 mono_crash.*.json
 
+# Standalone Engine Exe
+godot_engine/
+
 # ------------------------------
 # IDE / local tooling
 # ------------------------------
@@ -43,3 +46,31 @@ log.txt
 .vscode/
 .gitignore
 log.txt
+
+# ------------------------------
+# Work Docs
+# ------------------------------
+docs/audit/
+
+# ------------------------------
+# Runtime logs, binaries, local tooling
+# ------------------------------
+logs/*
+!logs/.gitkeep
+client/client
+client/.dep/
+client/.obj/
+client/libs/
+client/run_tests_*
+server/zappy
+server/server
+server/objs/
+server/certs/
+server/third_party/openssl/
+server/third_party/openssl_install/
+.claude/settings.local.json
+
+# Godot editor temp / backups
+*.tmp
+*.empty-backup
+gui/zappy/data/mock/connection/*copy.json
