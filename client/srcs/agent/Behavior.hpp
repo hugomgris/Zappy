@@ -70,8 +70,8 @@ class Behavior {
 		Orientation					_broadcastReceivedFacing = Orientation::N;
 
 		std::vector<std::string>    _stonesNeeded;
-		bool                        _incantationReady;
-		bool                        _stonesPlaced;
+		bool                        _incantationReady = false;
+		bool                        _stonesPlaced = false;
 		bool                        _stonesReady = false;
 
 		int64_t						_claimJitterEndMs = 0;
