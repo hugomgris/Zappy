@@ -1,5 +1,6 @@
 #include "Behavior.hpp"
 #include "../helpers/Logger.hpp"
+#include "../../incs/CheckedParse.hpp"
 
 #include <limits>
 #include <cstdlib>
@@ -1061,7 +1062,12 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (colonPos == std::string::npos) return;
 
 		std::string team = rest.substr(0, colonPos);
-		int level = std::stoi(rest.substr(colonPos + 1));
+		std::optional<int> parsedLevel = parseInt(rest.substr(colonPos + 1), 1, 8);
+		if (!parsedLevel) {
+			Logger::debug("Behavior: ignoring malformed broadcast (bad level): " + text);
+			return;
+		}
+		int level = *parsedLevel;
 
 		if (team != _teamName) return;
 		if (level != _state.player.level) return;
@@ -1154,7 +1160,12 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (colonPos == std::string::npos) return;
 
 		std::string team = rest.substr(0, colonPos);
-		int level = std::stoi(rest.substr(colonPos + 1));
+		std::optional<int> parsedLevel = parseInt(rest.substr(colonPos + 1), 1, 8);
+		if (!parsedLevel) {
+			Logger::debug("Behavior: ignoring malformed broadcast (bad level): " + text);
+			return;
+		}
+		int level = *parsedLevel;
 
 		Logger::warn("Received here with team " + team + " level " + std::to_string(level) +
 						" against " + _teamName + " - " + std::to_string(_state.player.level));
@@ -1194,7 +1205,12 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (colonPos == std::string::npos) return;
 
 		std::string team = rest.substr(0, colonPos);
-		int level = std::stoi(rest.substr(colonPos + 1));
+		std::optional<int> parsedLevel = parseInt(rest.substr(colonPos + 1), 1, 8);
+		if (!parsedLevel) {
+			Logger::debug("Behavior: ignoring malformed broadcast (bad level): " + text);
+			return;
+		}
+		int level = *parsedLevel;
 
 		if (team != _teamName) return;
 		if (level != _state.player.level) return;
@@ -1289,11 +1305,9 @@ void Behavior::spawnChildClient() {
     }
 
     if (pid == 0) {
-        std::string teamNumber = _teamName.substr(4);
         const char *root = std::getenv("ZAPPY_ROOT_DIR");
 		std::string base = root ? root : ".";
-		std::string logFile = base + "/logs/" + "[CHILD-team" + teamNumber+ "-" + std::to_string(getpid())+ "].txt";
-		//std::string logFile = base + "/logs/client_log_normal_egg_team" + teamNumber + "_" + std::to_string(getpid()) + ".txt";
+		std::string logFile = base + "/logs/" + "[CHILD-" + _teamName + "-" + std::to_string(getpid())+ "].txt";
 		std::string clientBin = base + "/client/client";
         
         int fd = open(logFile.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1307,12 +1321,14 @@ void Behavior::spawnChildClient() {
         std::string port = std::to_string(_state.serverPort);
         std::string team = _teamName;
 
+        // Same CLI as a human would type: ./client -n <team> -p <port> -h <host> --key <key>
         execl(clientBin.c_str(),
               clientBin.c_str(),
-              host.c_str(),
-              port.c_str(),
-              team.c_str(),
-              NULL);
+              "-n", team.c_str(),
+              "-p", port.c_str(),
+              "-h", host.c_str(),
+              "--key", _state.serverKey.c_str(),
+              (char*)NULL);
 
         std::cerr << "execl failed: " << strerror(errno) << std::endl;
         _exit(1);

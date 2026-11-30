@@ -62,7 +62,7 @@ GTEST_INCLUDES  := -I$(GTEST_DIR)/googletest/include
 GMOCK_INCLUDES  := -I$(GTEST_DIR)/googlemock/include
 TEST_INCLUDES   := -I$(TEST_DIR)
 
-COMMON_CXXFLAGS := -std=c++20 -Wall -Wextra -Werror -pedantic $(INCLUDES) -DOPENSSL_API_COMPAT=30000
+COMMON_CXXFLAGS := -std=c++20 -Wall -Wextra -Wnon-virtual-dtor -Werror -pedantic $(INCLUDES) -DOPENSSL_API_COMPAT=30000
 DEBUG_CXXFLAGS  := -g3 -O0
 RELEASE_CXXFLAGS:= -g -O2 -DNDEBUG
 

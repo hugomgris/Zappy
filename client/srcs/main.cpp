@@ -5,10 +5,11 @@
 
 #include <iostream>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
-#include <getopt.h>
+#include <chrono>
+#include <thread>
 
-static Agent* g_agent = nullptr;
 static volatile sig_atomic_t g_stop_requested = 0;
 
 void signalHandler(int sig) {
@@ -16,66 +17,40 @@ void signalHandler(int sig) {
 		g_stop_requested = 1;
 }
 
-void printUsage(const char* progName) {
-	std::cout << "Usage: " << progName << " [options] <host> <port> <team_name>\n"
-			<< "Options:\n"
-			<< "  --no-fork         Disable automatic forking (default: enabled)\n"
-			<< "  --key				Specify server key value\n"
-			<< "  --debug           Enable debug logging\n"
-			<< "  --help            Show this help\n";
-}
-
 int main(int argc, char **argv) {
+	(void)argc;
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGCHLD, SIG_IGN); // to reap zombie processes (fork related)
 
-	bool forkEnabled = true;
-	bool debugMode = false;
-
-	static struct option long_options[] = {
-		{"no-fork", no_argument, 0, 'F'},
-		{"debug",   no_argument, 0, 'd'},
-		{"key",     required_argument, 0, 'k'},
-		{"help",    no_argument, 0, 'h'},
-		{0, 0, 0, 0}
-	};
-
-
-	std::string serverKey = "SOME_KEY"; 
-
-	int opt;
-	while ((opt = getopt_long(argc, argv, "Fdk:h", long_options, nullptr)) != -1) {
-		switch (opt) {
-			case 'F': forkEnabled = false; break;
-			case 'd': debugMode = true; break;
-			case 'k': serverKey = optarg; break;
-			case 'h': printUsage(argv[0]); return 0;
-			default:  printUsage(argv[0]); return 1;
-		}
+	Arguments args;
+	Result parseRes = Parser::parseArguments(argv, args);
+	if (!parseRes.ok()) {
+		std::cerr << parseRes.message << std::endl;
+		Parser::printUsage();
+		return 1;
 	}
-
-	if (optind + 3 > argc) {
-		std::cerr << "Error: Missing required arguments" << std::endl;
-		printUsage(argv[0]);
+	if (args.help) {
+		Parser::printUsage();
+		return 0;
+	}
+	parseRes = Parser::evaluateArguments(args);
+	if (!parseRes.ok()) {
+		std::cerr << parseRes.message << std::endl;
+		Parser::printUsage();
 		return 1;
 	}
 
-	std::string host = argv[optind];
-	int port = std::stoi(argv[optind + 1]);
-	std::string teamName = argv[optind + 2];
-
-	Logger::setLevel(debugMode ? LogLevel::Debug : LogLevel::Info);
+	Logger::setLevel(args.debug ? LogLevel::Debug : LogLevel::Info);
 
 	signal(SIGINT, signalHandler);
 	signal(SIGTERM, signalHandler);
 
 	Logger::info("Zappy Client starting...");
-	Logger::info("Team: " + teamName);
-	Logger::info("Fork enabled: " + std::string(forkEnabled ? "yes" : "no"));
+	Logger::info("Team: " + args.teamName);
+	Logger::info("Fork enabled: " + std::string(args.forkEnabled ? "yes" : "no"));
 
-	Agent agent(host, port, teamName, serverKey);
-	g_agent = &agent;
-	agent.setForkEnabled(forkEnabled);
+	Agent agent(args.hostname, args.port, args.teamName, args.key);
+	agent.setForkEnabled(args.forkEnabled);
 
 	// EASY MODE CHECK
 	const char* easyModeEnv = std::getenv("ZAPPY_EASY_ASCENSION");
@@ -102,7 +77,7 @@ int main(int argc, char **argv) {
 
 	while (agent.isRunning()) {
 		if (g_stop_requested) {
-			std::cout << std::endl << "Signal received. Shutting down..." << std::endl;
+			Logger::info("Signal received. Shutting down...");
 			agent.stop();
 			break;
 		}

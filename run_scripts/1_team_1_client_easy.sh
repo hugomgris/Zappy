@@ -29,7 +29,7 @@ echo "=== Building Client ==="
 make -C "$ROOT_DIR/client"
 
 echo "=== Running Client ==="
-"$ROOT_DIR/client/client" localhost 8674 team1 2> "$ROOT_DIR/logs/client_log_easy_probe_single_client.txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 2> "$ROOT_DIR/logs/client_log_easy_probe_single_client.txt" &
 
 echo "=== Clients launched ==="
 

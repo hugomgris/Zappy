@@ -24,10 +24,10 @@ struct WorldState {
 	bool					forkEnabled = false;
 
 	std::string serverHost;
-	int serverPort;
+	int serverPort = 0;
+	std::string serverKey = "SOME_KEY";
 
 	void onWelcome(const ServerMessage& msg) {
-		std::cout << msg.raw << std::endl;
 		if (msg.playerX.has_value())
 			player.x = msg.playerX.value();
 

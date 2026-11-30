@@ -1,7 +1,5 @@
 #include "Parser.hpp"
-
-
-using ErrorCode = ErrorCode;
+#include "../../incs/CheckedParse.hpp"
 
 Result Parser::parseArguments(char** argv, Arguments& parsedArguments) {
 	std::vector<std::string> args;
@@ -9,24 +7,25 @@ Result Parser::parseArguments(char** argv, Arguments& parsedArguments) {
 		args.push_back(std::string(argv[i]));
 	}
 
-	if (args.size() < 4) {
-		return Result::failure(ErrorCode::InvalidArgs, "Error: Invalid arguments");
-	}
-
 	for (size_t i = 0; i < args.size(); ++i) {
 		const std::string& arg = args[i];
-		
-		if (arg == "--insecure") {
-			parsedArguments.insecure = true;
+
+		if (arg == "--no-fork") {
+			parsedArguments.forkEnabled = false;
 			continue;
 		}
-		
-		if (arg == "--loop") {
-			parsedArguments.loopMode = true;
+
+		if (arg == "--debug") {
+			parsedArguments.debug = true;
 			continue;
 		}
-		
-		if (arg == "-n" || arg == "-p" || arg == "-h" || arg == "-c") {
+
+		if (arg == "--help") {
+			parsedArguments.help = true;
+			continue;
+		}
+
+		if (arg == "-n" || arg == "-p" || arg == "-h" || arg == "--key") {
 			if (i + 1 >= args.size()) {
 				return Result::failure(ErrorCode::InvalidArgs, "Error: Missing value for argument: " + arg);
 			}
@@ -34,17 +33,19 @@ Result Parser::parseArguments(char** argv, Arguments& parsedArguments) {
 			if (arg == "-n") {
 				parsedArguments.teamName = value;
 			} else if (arg == "-p") {
-				parsedArguments.port = std::stoi(value);
+				std::optional<int> port = parseInt(value, 1, 65535);
+				if (!port) {
+					return Result::failure(ErrorCode::InvalidArgs, "Error: Invalid port (expected 1-65535): " + value);
+				}
+				parsedArguments.port = *port;
 			} else if (arg == "-h") {
 				parsedArguments.hostname = value;
-			} else if (arg == "-c") {
-				parsedArguments.clientCount = std::stoi(value);
+			} else if (arg == "--key") {
+				parsedArguments.key = value;
 			}
 			++i;
 			continue;
 		}
-
-		std::cout << "failing with: " << arg << std::endl;
 
 		return Result::failure(ErrorCode::InvalidArgs, "Error: Unrecognized argument: " + arg);
 	}
@@ -58,7 +59,7 @@ Result Parser::evaluateArguments(Arguments& parsedArguments) {
 	} else if (parsedArguments.port == -1) {
 		return Result::failure(ErrorCode::MissingArgs, "Error: Missing required argument: port");
 	}
-	
+
 	return Result::success();
 }
 
@@ -67,17 +68,16 @@ void Parser::printParsedArguments(Arguments& parsedArguments) {
 	Logger::debug("teamname: " + parsedArguments.teamName);
 	Logger::debug("port: " + std::to_string(parsedArguments.port));
 	Logger::debug("hostname: " + parsedArguments.hostname);
-	Logger::debug("client count: " + std::to_string(parsedArguments.clientCount));
-	Logger::debug(std::string("insecure: ") + (parsedArguments.insecure ? "true" : "false"));
-	Logger::debug(std::string("loop mode: ") + (parsedArguments.loopMode ? "true" : "false"));
+	Logger::debug(std::string("fork enabled: ") + (parsedArguments.forkEnabled ? "true" : "false"));
 }
 
 void Parser::printUsage() {
-	std::cout << "Usage: ./client -n <team> -p <port> [-h <hostname>] [-c <count>] [--insecure] [--loop]" << std::endl
-				<< "-n <teamName>   : Name of the team (required)" << std::endl
-				<< "-p <port>        : Port number (required)" << std::endl
-				<< "-h <hostname>    : Hostname (default: localhost)" << std::endl
-				<< "-c <client_cnt>  : Number of clients to run (default: 1)" << std::endl
-				<< "--insecure       : Disable TLS cert verification (test only)" << std::endl
-				<< "--loop           : Keep connected and send periodic voir commands" << std::endl;
+	std::cout << "Usage: ./client -n <team> -p <port> [-h <hostname>] [--no-fork] [--debug] [--key <key>]" << std::endl
+				<< "  -n <team>      Name of the team (required)" << std::endl
+				<< "  -p <port>      Port number, 1-65535 (required)" << std::endl
+				<< "  -h <hostname>  Server host (default: localhost)" << std::endl
+				<< "  --no-fork      Never fork new players (default: forking enabled)" << std::endl
+				<< "  --debug        Verbose logging" << std::endl
+				<< "  --key <key>    Server key (default: SOME_KEY)" << std::endl
+				<< "  --help         Show this help" << std::endl;
 }

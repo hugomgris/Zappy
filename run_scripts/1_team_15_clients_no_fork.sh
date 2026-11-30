@@ -30,10 +30,10 @@ make -C "$ROOT_DIR/client"
 
 echo "=== Running Clients ==="
 for i in {1..14}; do
-    "$ROOT_DIR/client/client" localhost 8674 team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-${i}][teams=1][clients=15][fork=NO].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-${i}][teams=1][clients=15][fork=NO].txt" &
     sleep 0.5
 done
-"$ROOT_DIR/client/client" localhost 8674 team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-15][teams=1][clients=15][fork=NO].txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-15][teams=1][clients=15][fork=NO].txt" &
 
 echo "=== Running server/run.sh ==="
 (cd "$ROOT_DIR/server" && ./run.sh)
