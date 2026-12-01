@@ -1,7 +1,7 @@
 #include <parse_arg.h>
 #include <server.h>
 #include <cJSON.h>
-#include <sys/signal.h>
+#include <signal.h>
 #include <stdbool.h>
 #include "server/ssl_al.h"
 #include "server/server.h"
@@ -111,19 +111,19 @@ int main_loop(void)
             {
                 log_msg(LOG_LEVEL_WARN,
                     "[MAIN_LOOP] Server exhausted — may lose events. "
-                    "select=%d time_units, play=%d time_units, total=%d, now=%d\n",
+                    "select=%d time_units, play=%d time_units, total=%d, now=%lu\n",
                     time_to_select, time_to_play,
                     time_to_select + time_to_play,
-                    time_get_current_time_units(NULL));
+                    (unsigned long)time_get_current_time_units(NULL));
             }
 
             final_time_units = time_get_current_time_units(NULL);
             if (final_time_units - _initial_time_units > 5)
             {
                 log_msg(LOG_LEVEL_DEBUG,
-                    "[MAIN_LOOP] Loop time deviation: %d time_units (now=%d)\n",
-                    final_time_units - _initial_time_units,
-                    time_get_current_time_units(NULL));
+                    "[MAIN_LOOP] Loop time deviation: %lu time_units (now=%lu)\n",
+                    (unsigned long)(final_time_units - _initial_time_units),
+                    (unsigned long)time_get_current_time_units(NULL));
             }
         }
     }
@@ -170,6 +170,8 @@ int main(int argc, char **argv)
     /* 2. Config file overrides CLI */
     if (parse_config("config") != ERROR)
         args.time_unit = parse_get_time_unit();
+    else if (parse_config_defaults() == ERROR)
+        goto error;
 
     /* 3. Environment variable (highest priority) */
     time_unit_env = getenv("ZAPPY_TIME_UNIT");
@@ -187,6 +189,18 @@ int main(int argc, char **argv)
 
     /* Init logging first so everything that follows is captured */
     log_init();
+
+    /* Seed the RNG: without it every run has the same spawns and resource layout.
+     * ZAPPY_SEED=<n> gives a reproducible game for debugging. */
+    {
+        const char *seed_env = getenv("ZAPPY_SEED");
+        unsigned int seed = (unsigned int)time(NULL) ^ ((unsigned int)getpid() << 16);
+
+        if (seed_env && *seed_env)
+            seed = (unsigned int)strtoul(seed_env, NULL, 10);
+        srand(seed);
+        log_msg(LOG_LEVEL_BOOT, "[INIT] RNG seed=%u%s\n", seed, seed_env ? " (ZAPPY_SEED)" : "");
+    }
 
     nb_clients = 0;
     parse_set_nb_clients(&nb_clients);
