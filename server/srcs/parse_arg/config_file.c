@@ -64,7 +64,7 @@ static void m_init_config_content()
 {
     if (!m_config_content)
         return;
-    m_config_content->INITIAL_LIFE_UNITS = 100;
+    m_config_content->INITIAL_LIFE_UNITS = 10; /* subject III.3: 10 life units = 1260 time units */
     m_config_content->LIFE_UNIT_TO_TIME = 126;
     m_config_content->NUMBER_OF_CLIENTS = 100;
     m_config_content->TIME_UNIT = 100;
@@ -209,14 +209,17 @@ void parse_get_certificates(char** cert, char** key)
     if (!m_config_content)
         return;
 
-    if (cert)
+    /* keep the caller's default paths unless the config file set its own */
+    if (cert && m_config_content->CERT_CERT)
         *cert = m_config_content->CERT_CERT;
-    if (key)
+    if (key && m_config_content->CERT_KEY)
         *key = m_config_content->CERT_KEY;
 }
 
 void parse_free_config()
 {
+    if (!m_config_content)
+        return;
     free(m_config_content->CERT_CERT);
     m_config_content->CERT_CERT = NULL;
     free(m_config_content->CERT_KEY);
@@ -231,6 +234,20 @@ int parse_get_time_unit(void)
         return 100;
     
     return m_config_content->TIME_UNIT;
+}
+
+/* No config file? Run on the built-in defaults instead of leaving every
+ * parse_*() getter without data (LIFE_UNIT=0, no densities, no delays...). */
+int parse_config_defaults(void)
+{
+    if (m_config_content)
+        return SUCCESS;
+    m_config_content = malloc(sizeof(config_t));
+    if (!m_config_content)
+        return ERROR;
+    memset(m_config_content, 0, sizeof(config_t));
+    m_init_config_content();
+    return SUCCESS;
 }
 
 int parse_config(const char *filename)
@@ -256,6 +273,7 @@ int parse_config(const char *filename)
         fclose(fp);
         return ERROR;
     }
+    memset(m_config_content, 0, sizeof(config_t));
 
     /* Set default values */
     m_init_config_content();
