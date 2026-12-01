@@ -5,7 +5,6 @@
 
 TEST(Parser, ArgumentsAreCorrectlyParsedAndValidated_WhenGoodArgumentsFull) {
 	const char *inputArguments[11] = {"Client", "-n", "alpha", "-p", "8674", "-h", "localhost", "-c", "1", "--insecure"};
-	inputArguments[sizeof(inputArguments)] = 0;
 
 	Arguments parsedArguments = {};
 	Result parseResult = Parser::parseArguments(const_cast<char**>(inputArguments), parsedArguments);
@@ -24,7 +23,6 @@ TEST(Parser, ArgumentsAreCorrectlyParsedAndValidated_WhenGoodArgumentsFull) {
 
 TEST(Parser, ArgumentsAreCorrectlyParsedAndValidated_WhenGoodArgumentsPartial) {
 	const char *inputArguments[11] = {"Client", "-n", "alpha", "-p", "8674", "--insecure"};
-	inputArguments[sizeof(inputArguments)] = 0;
 
 	Arguments parsedArguments = {};
 	Result parseResult = Parser::parseArguments(const_cast<char**>(inputArguments), parsedArguments);
@@ -43,7 +41,6 @@ TEST(Parser, ArgumentsAreCorrectlyParsedAndValidated_WhenGoodArgumentsPartial) {
 
 TEST(Parser, RejectsInputArguments_WhenBadFlag) {
 	const char *inputArguments[12] = {"Client", "-a", "alpha", "-p", "8674", "-h", "localhost", "-c", "1", "--insecure", "true"};
-	inputArguments[sizeof(inputArguments)] = 0;
 
 	Arguments parsedArguments = {};
 	Result parseResult = Parser::parseArguments(const_cast<char**>(inputArguments), parsedArguments);
@@ -53,7 +50,6 @@ TEST(Parser, RejectsInputArguments_WhenBadFlag) {
 
 TEST(Parser, RejectsInputArguments_WhenMissingArgument) {
 	const char *inputArguments[8] = {"Client", "-a", "alpha", "-h", "localhost", "-c", "1"};
-	inputArguments[sizeof(inputArguments)] = 0;
 
 	Arguments parsedArguments = {};
 	Result parseResult = Parser::parseArguments(const_cast<char**>(inputArguments), parsedArguments);
@@ -63,7 +59,6 @@ TEST(Parser, RejectsInputArguments_WhenMissingArgument) {
 
 TEST(Parser, RejectsInputArguments_WhenTooFewArguments) {
 	const char *inputArguments[8] = {"Client", "-h", "localhost", "-c", "1"};
-	inputArguments[sizeof(inputArguments)] = 0;
 
 	Arguments parsedArguments = {};
 	Result parseResult = Parser::parseArguments(const_cast<char**>(inputArguments), parsedArguments);
