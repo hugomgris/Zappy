@@ -29,7 +29,7 @@ typedef struct
 
 int  log_init(void);
 void log_close(void);
-void log_msg(log_level level, const char *fmt, ...);
+void log_msg(log_level level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 
 /* ------------------------------------------------------------------ */
 /*  Domain-specific structured helpers                                 */

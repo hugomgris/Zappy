@@ -8,6 +8,7 @@ int game_init(int width, int height, char **teams, int nb_teams);
 void game_clean();
 int game_register_player(int fd, char *team_name);
 int game_register_observer(int fd);
+void game_remove_observer(int fd);
 int game_execute_command(int fd, char *cmd, char *arg);
 int game_execute_obs_action(int fd, char *cmd, char *arg);
 
