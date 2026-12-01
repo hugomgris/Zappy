@@ -61,7 +61,7 @@ func _parse_snapshot(d: Dictionary) -> void:
 		_fill_inventory(pd.inventory, p["inventory"])
 		
 		GameData.players[pid] = pd
-		print("PID:", pid)
+		print("[ORIENT] pid=%d raw=%s parsed=%d pos=%s" % [pid, str(p["orientation"]), pd.orientation, str(pd.pos)])
 		if pid == 5:
 			GameData.update_leader_status.emit(pd.team, pd.level)
 
