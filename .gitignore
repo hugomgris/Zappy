@@ -60,6 +60,8 @@ logs/*
 client/client
 client/.dep/
 client/.obj/
+client/.test_obj/
+client/.test_dep/
 client/libs/
 client/run_tests_*
 server/zappy
