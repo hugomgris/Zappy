@@ -55,7 +55,9 @@ func _parse_snapshot(d: Dictionary) -> void:
 		pd.id			= pid
 		pd.team			= str(p["team"])
 		pd.pos			= Vector2i(int(p["position"]["x"]), int(p["position"]["y"]))
-		pd.orientation	= int(p["orientation"])
+		# Convert ONCE at ingress: the server snapshot uses its internal enum (N=0,E=1,S=2,W=3),
+		# the GUI (movement, rotation, mocks) and RFC 4242 use N=1,E=2,S=3,W=4.
+		pd.orientation	= int(p["orientation"]) + 1
 		pd.level			= int(p["level"])
 		
 		_fill_inventory(pd.inventory, p["inventory"])

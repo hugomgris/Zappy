@@ -15,6 +15,7 @@ var _ip := ""
 var _port := 0
 
 var _game_ended: bool = false
+var _pending_raw: Array[String] = []   # messages received while no scene was listening
 
 var _last_time_send_ms: int = -TIME_CHANGE_MIN_INTERVAL_MS
 var _pending_time_unit: int = -1
@@ -67,8 +68,10 @@ func _check_state() -> void:
 
 		WebSocketPeer.STATE_OPEN:
 			if _state == State.CONNECTING:
+				# Do NOT emit connection_established here: it is emitted once the server
+				# accepted the login ("ok"). Emitting early switched to the game scene before
+				# authentication, so a wrong key left you in an empty world with no error.
 				print("[SCM] WebSocket open — waiting for bienvenue")
-				connection_established.emit() # GOOD?
 				_state = State.AUTHENTICATING
 			_drain_packets()
 
@@ -92,7 +95,19 @@ func _on_raw_message(text: String) -> void:
 		State.AUTHENTICATING:
 			_handle_authenticating(text)
 		State.CONNECTED:
-			raw_message_received.emit(text)
+			# The scene switch happens right after the login "ok", while the server is already
+			# sending the snapshot: keep messages until someone is listening (see flush_pending).
+			if raw_message_received.get_connections().is_empty():
+				_pending_raw.append(text)
+			else:
+				raw_message_received.emit(text)
+
+# Deliver messages that arrived while nobody was connected to raw_message_received.
+func flush_pending() -> void:
+	var queued := _pending_raw.duplicate()
+	_pending_raw.clear()
+	for text in queued:
+		raw_message_received.emit(text)
 
 func _handle_authenticating(text: String) -> void:
 	var j := JSON.new()

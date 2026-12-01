@@ -38,6 +38,8 @@ func _ready() -> void:
 		ServerConnectionManager.connection_established.connect(_on_server_connection_established, CONNECT_ONE_SHOT)
 		ProtocolParser.snapshot_ready.connect(_on_snapshot_ready, CONNECT_ONE_SHOT)
 		ProtocolParser.event_received.connect(_on_server_event)
+		# the snapshot may already have arrived while the scene was switching
+		ServerConnectionManager.flush_pending.call_deferred()
 
 func _on_server_connection_established() -> void:
 	print("[Main] Connection established - snapshot incoming")
@@ -187,9 +189,22 @@ func _fetch_shader_material() -> void:
 
 func _on_start_game_pressed() -> void:
 	start_button.hide()
-	var script_path = ProjectSettings.globalize_path("/home/jareste/hugo/zappy/server/run.sh")
 	var output = []
-	var exit_code = OS.execute("bash", [script_path], output, true, true)
+	var exit_code: int
+	if OS.get_name() == "Windows":
+		# The server runs inside WSL. ZAPPY_WSL_REPO = where the repo is in WSL (default ~/zappy).
+		var repo: String = OS.get_environment("ZAPPY_WSL_REPO")
+		if repo.is_empty():
+			repo = "~/zappy"
+		exit_code = OS.execute("wsl.exe", ["--cd", repo + "/server", "-e", "./run.sh"], output, true, true)
+	else:
+		# <repo>/gui/zappy/ -> <repo>/server/run.sh (no machine-specific absolute path)
+		var script_path: String = ProjectSettings.globalize_path("res://").path_join("../../server/run.sh").simplify_path()
+		if not FileAccess.file_exists(script_path):
+			push_error("[Main] start script not found: %s" % script_path)
+			start_button.show()
+			return
+		exit_code = OS.execute("bash", [script_path], output, true, true)
 	if exit_code != 0:
 		push_error("[Main] run.sh failed (exit %d): %s" % [exit_code, "\n".join(output)])
 	else:

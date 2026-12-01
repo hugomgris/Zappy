@@ -10,7 +10,7 @@ var _anim_accum: float = 0.0
 var _origin: Vector3
 var _time: float
 
-func _read() -> void:
+func _ready() -> void:
 	_origin = position
 	_time = randf() * TAU # de-sync rando
 

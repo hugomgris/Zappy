@@ -68,9 +68,11 @@ func _on_resource_taken(pos: Vector2i, resource: String, reserve: int) -> void:
 	
 	var resource_scene: Area3D = tile.get_resource_scene_from_name(resource)
 	if not resource_scene:
-		push_error("ResourceManageR: Tile has no resource scene for ", resource)
-	
-	if (reserve > 1):
+		push_error("ResourceManager: Tile has no resource scene for ", resource)
+		return
+
+	# `reserve` is what is LEFT on the tile after the take
+	if (reserve > 0):
 		resource_scene.transform_by_quantity(reserve)
 	else:
 		tile.free_resource_slot(tile.get_resource_scene_index(resource))
