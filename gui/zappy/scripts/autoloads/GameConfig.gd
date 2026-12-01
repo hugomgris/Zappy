@@ -33,7 +33,9 @@ const RESOURCE_NAMES: Array[String]  = [
 const COMMAND_STATUSES = ["ok","ko", "level_up", "in_progress", "died"]
 
 # ENUMS
-enum Orientation { NORTH = 0, EAST = 1, SOUTH = 2, WEST = 3 }
+# 1-based on purpose: same as RFC 4242 and as every GUI consumer (CommandProcessor, PlayerManager, mocks).
+# The server snapshot is 0-based (N=0..W=3) and is converted once in ProtocolParser._parse_snapshot().
+enum Orientation { NORTH = 1, EAST = 2, SOUTH = 3, WEST = 4 }
 enum TileType { RED_LIGHT, RED_DARK }
 enum PlayerStatus { NORMAL, INCANTATION, BROADCASTING, DEAD }
 
