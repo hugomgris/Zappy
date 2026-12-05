@@ -2,4 +2,10 @@
 
 [ext_resource type="PackedScene" uid="uid://c513ow2s5lta4" path="res://assets/models/tiles/tile_GREEN_dark.glb" id="1_l7aob"]
 
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_x8mwl"]
+albedo_color = Color(0, 0.76487833, 0.7445036, 1)
+
 [node name="tile_GREEN_dark" unique_id=356640597 instance=ExtResource("1_l7aob")]
+
+[node name="tile_green_dark" parent="." index="0" unique_id=1496280618]
+surface_material_override/0 = SubResource("StandardMaterial3D_x8mwl")
