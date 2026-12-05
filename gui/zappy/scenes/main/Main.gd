@@ -49,6 +49,8 @@ func _on_snapshot_ready() -> void:
 	GameData.world_initialized.emit()
 
 func _on_server_event(event_type: String, data: Dictionary) -> void:
+	if start_button.visible:
+		start_button.hide()   # events are flowing: the server clock is running
 	print("RECEVIED:")
 	print(data)
 	
@@ -65,8 +67,14 @@ func _on_server_event(event_type: String, data: Dictionary) -> void:
 func _on_world_initialized() -> void:
 	_camera_rig.initialize_for_map(GameData.map_size)
 	if not AppState.use_mock:
+		# The GUI does NOT launch any process (security tools flag a game binary that spawns a
+		# shell/wsl, and the old code only worked on one machine). The server starts paused:
+		# start its clock from the server side (server/run.sh). This button is only an indicator
+		# and hides itself on the first server event, which means the game is running.
+		start_button.text = "Waiting..."
+		start_button.tooltip_text = "The server is paused. Start it from the server terminal: server/run.sh"
+		start_button.disabled = true
 		start_button.show()
-		start_button.pressed.connect(_on_start_game_pressed)
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventMouse):
@@ -187,29 +195,6 @@ func _do_picking_3d(viewport_pos: Vector2) -> void:
 func _fetch_shader_material() -> void:
 	_shader = post_processing.material
 
-func _on_start_game_pressed() -> void:
-	start_button.hide()
-	var output = []
-	var exit_code: int
-	if OS.get_name() == "Windows":
-		# The server runs inside WSL. ZAPPY_WSL_REPO = where the repo is in WSL (default ~/zappy).
-		var repo: String = OS.get_environment("ZAPPY_WSL_REPO")
-		if repo.is_empty():
-			repo = "~/zappy"
-		exit_code = OS.execute("wsl.exe", ["--cd", repo + "/server", "-e", "./run.sh"], output, true, true)
-	else:
-		# <repo>/gui/zappy/ -> <repo>/server/run.sh (no machine-specific absolute path)
-		var script_path: String = ProjectSettings.globalize_path("res://").path_join("../../server/run.sh").simplify_path()
-		if not FileAccess.file_exists(script_path):
-			push_error("[Main] start script not found: %s" % script_path)
-			start_button.show()
-			return
-		exit_code = OS.execute("bash", [script_path], output, true, true)
-	if exit_code != 0:
-		push_error("[Main] run.sh failed (exit %d): %s" % [exit_code, "\n".join(output)])
-	else:
-		print("[Main] Server time API started")
-		
 func _on_ink_shimmer_changed(value: float) -> void:
 	_shader.set_shader_parameter("frame_ink_shimmer", value)
 	
