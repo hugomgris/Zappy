@@ -200,6 +200,6 @@ func _on_ink_shimmer_changed(value: float) -> void:
 	
 func _on_time_value_changed(value: int) -> void:
 	if AppState.use_mock:
-		MockServer.set_new_interval(value)
+		MockServer.set_new_interval(TimeManager.interval_for(value))
 	else:
 		ServerConnectionManager.send_time_change_request(value)
