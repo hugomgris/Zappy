@@ -38,6 +38,8 @@ func _ready() -> void:
 		ServerConnectionManager.connection_established.connect(_on_server_connection_established, CONNECT_ONE_SHOT)
 		ProtocolParser.snapshot_ready.connect(_on_snapshot_ready, CONNECT_ONE_SHOT)
 		ProtocolParser.event_received.connect(_on_server_event)
+		# the snapshot may already have arrived while the scene was switching
+		ServerConnectionManager.flush_pending.call_deferred()
 
 func _on_server_connection_established() -> void:
 	print("[Main] Connection established - snapshot incoming")
@@ -47,6 +49,8 @@ func _on_snapshot_ready() -> void:
 	GameData.world_initialized.emit()
 
 func _on_server_event(event_type: String, data: Dictionary) -> void:
+	if start_button.visible:
+		start_button.hide()   # events are flowing: the server clock is running
 	print("RECEVIED:")
 	print(data)
 	
@@ -63,8 +67,14 @@ func _on_server_event(event_type: String, data: Dictionary) -> void:
 func _on_world_initialized() -> void:
 	_camera_rig.initialize_for_map(GameData.map_size)
 	if not AppState.use_mock:
+		# The GUI does NOT launch any process (security tools flag a game binary that spawns a
+		# shell/wsl, and the old code only worked on one machine). The server starts paused:
+		# start its clock from the server side (server/run.sh). This button is only an indicator
+		# and hides itself on the first server event, which means the game is running.
+		start_button.text = "Waiting..."
+		start_button.tooltip_text = "The server is paused. Start it from the server terminal: server/run.sh"
+		start_button.disabled = true
 		start_button.show()
-		start_button.pressed.connect(_on_start_game_pressed)
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventMouse):
@@ -185,16 +195,6 @@ func _do_picking_3d(viewport_pos: Vector2) -> void:
 func _fetch_shader_material() -> void:
 	_shader = post_processing.material
 
-func _on_start_game_pressed() -> void:
-	start_button.hide()
-	var script_path = ProjectSettings.globalize_path("/home/jareste/hugo/zappy/server/run.sh")
-	var output = []
-	var exit_code = OS.execute("bash", [script_path], output, true, true)
-	if exit_code != 0:
-		push_error("[Main] run.sh failed (exit %d): %s" % [exit_code, "\n".join(output)])
-	else:
-		print("[Main] Server time API started")
-		
 func _on_ink_shimmer_changed(value: float) -> void:
 	_shader.set_shader_parameter("frame_ink_shimmer", value)
 	

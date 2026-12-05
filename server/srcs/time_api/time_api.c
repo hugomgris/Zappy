@@ -39,7 +39,21 @@ int time_api_update_t(time_api *_api, int t)
         return ERROR;
     }
 
+    if (api->t == t)
+        return SUCCESS;
+
+    /* Rebase the clock so game time stays CONTINUOUS across the change.
+     * units = elapsed_ms * t / 1000, so changing t without moving start_time_ms
+     * would make the clock jump (backwards when t drops: every queued event ends up
+     * far in the future and the game looks frozen). Keep the current unit count and
+     * recompute the elapsed time that yields exactly that count under the new t
+     * (rounded up so the count can never go backwards). While paused, the reference
+     * instant is the pause instant, time_api_run() then shifts start_time_ms as usual. */
+    uint64_t units = time_get_current_time_units(api);
+    long     ref   = (api->paused_ms > 0) ? api->paused_ms : get_current_time_ms();
+
     api->t = t;
+    api->start_time_ms = ref - (long)((units * 1000 + (uint64_t)t - 1) / (uint64_t)t);
     return SUCCESS;
 }
 
