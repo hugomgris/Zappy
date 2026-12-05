@@ -26,6 +26,7 @@
     do {                                                                    \
         FD_CLR(fd, &m_read_fds);                                           \
         log_net_disconnect((fd), "server-initiated remove");               \
+        game_remove_observer(fd);                                           \
         game_kill_player(fd);                                               \
         close(fd);                                                          \
     } while (0)
@@ -319,6 +320,7 @@ static int m_handle_new_client(int fd)
 {
     int new_client;
 
+    (void)fd; /* with USE_SSL the SSL layer accepts on its own listening socket */
     new_client = accept(fd, NULL, NULL);
     if (new_client == ERROR)
     {

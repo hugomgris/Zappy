@@ -10,10 +10,10 @@ enum class Orientation {
 
 
 struct VisionTile {
-	int							distance;
-	int							localX;
-	int							localY;
-	int							playerCount;
+	int							distance = 0;
+	int							localX = 0;
+	int							localY = 0;
+	int							playerCount = 0;
 	std::vector<std::string>	items;
 
 	bool hasItem(const std::string& item) const {

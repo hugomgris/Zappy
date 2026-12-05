@@ -36,11 +36,12 @@
     void set_server_socket(int sock);
     int ssl_al_lookup_new_clients();
 
-    int ssl_al_accept_client();
+    int ssl_al_accept_client(void);
     int ws_close(int fd);
     int ws_send(int fd, const void *buf, size_t len, int flags);
     int ws_read(int fd, void *buf, size_t bufsize, int flags);
-    #define accept(sockfd, addr, addrlen) ssl_al_accept_client(sockfd, addr, addrlen)
+    /* the SSL layer owns the listening socket; the libc arguments are intentionally unused */
+    #define accept(sockfd, addr, addrlen) ssl_al_accept_client()
     #define send(sockfd, buf, len, flags) ws_send(sockfd, buf, len, flags)
     #define recv(sockfd, buf, len, flags) ws_read(sockfd, buf, len, flags)
     #define close(sockfd) ws_close(sockfd)

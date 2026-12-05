@@ -31,25 +31,25 @@ make -C "$ROOT_DIR/client"
 
 echo "=== Running Clients ==="
 for i in {1..10}; do
-    "$ROOT_DIR/client/client" localhost 8674 team1 2> "$ROOT_DIR/logs/[CLIENT-team-1-${i}]---[teams=4][clients=10][fork=YES].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 2> "$ROOT_DIR/logs/[CLIENT-team-1-${i}]---[teams=4][clients=10][fork=YES].txt" &
     sleep 0.5
 done
 
 for i in {1..10}; do
-    "$ROOT_DIR/client/client" localhost 8674 team2 2> "$ROOT_DIR/logs/[CLIENT-team-2-${i}]---[teams=4][clients=10][fork=YES].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team2 2> "$ROOT_DIR/logs/[CLIENT-team-2-${i}]---[teams=4][clients=10][fork=YES].txt" &
     sleep 0.5
 done
 
 for i in {1..10}; do
-    "$ROOT_DIR/client/client" localhost 8674 team3 2> "$ROOT_DIR/logs/[CLIENT-team-3-${i}]---[teams=4][clients=10][fork=YES].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team3 2> "$ROOT_DIR/logs/[CLIENT-team-3-${i}]---[teams=4][clients=10][fork=YES].txt" &
     sleep 0.5
 done
 
 for i in {1..10}; do
-    "$ROOT_DIR/client/client" localhost 8674 team4 2> "$ROOT_DIR/logs/[CLIENT-team-4-${i}]---[teams=4][clients=10][fork=YES].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team4 2> "$ROOT_DIR/logs/[CLIENT-team-4-${i}]---[teams=4][clients=10][fork=YES].txt" &
     sleep 0.5
 done
-"$ROOT_DIR/client/client" localhost 8674 team4 2> "$ROOT_DIR/logs/[CLIENT-team-4-10]---[teams=4][clients=10][fork=YES].txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8674 -n team4 2> "$ROOT_DIR/logs/[CLIENT-team-4-10]---[teams=4][clients=10][fork=YES].txt" &
 sleep 0.5
 
 echo "=== Clients launched ==="

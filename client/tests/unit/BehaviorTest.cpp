@@ -290,3 +290,20 @@ TEST_F(BehaviorTest, ComputeMissingStonesReturnsCorrectState) {
     EXPECT_EQ(behavior.getStonesNeeded()[4], "deraumere");
     EXPECT_EQ(behavior.getStonesNeeded()[5], "linemate");
 }
+
+// Regression: a single broadcast with a non-numeric level used to throw std::invalid_argument
+// out of std::stoi and terminate every client of the team.
+TEST_F(BehaviorTest, MalformedRallyBroadcastsAreIgnoredWithoutThrowing) {
+    const char* bad[] = {
+        "RALLY:team1:xx", "RALLY:team1:", "RALLY:team1:99999999999999999999",
+        "RALLY:team1:-3", "RALLY:team1:0", "RALLY:team1:9", "RALLY:",
+        "HERE:team1:xx",  "HERE:team1:",  "DONE:team1:xx", "DONE:team1:"
+    };
+    for (const char* text : bad) {
+        ServerMessage msg;
+        msg.type = MsgType::Broadcast;
+        msg.messageText = std::string(text);
+        msg.broadcastDirection = 3;
+        EXPECT_NO_THROW(behavior.onBroadcast(msg)) << "input: " << text;
+    }
+}

@@ -6,7 +6,8 @@ struct Arguments {
 	std::string		teamName = "";
 	int				port = -1;
 	std::string		hostname = "localhost";
-	int				clientCount = 1;
-	bool			insecure = false;
-	bool			loopMode = false;
+	std::string		key = "SOME_KEY";
+	bool			forkEnabled = true;
+	bool			debug = false;
+	bool			help = false;
 };

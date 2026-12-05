@@ -7,8 +7,8 @@ signal player_rotated(id: int, new_orientation: int)
 signal player_died(id: int)
 signal player_leveled_up(id: int, new_level: int)
 signal player_status_changed(id: int, status: GameConfig.PlayerStatus)
-signal resource_placed(id: int, tile_pos: Vector2i, resource: String, quantity: int)
-signal resource_taken(id: int, tile_pos: Vector2i, resource: String, reserve: int)
+signal resource_placed(tile_pos: Vector2i, resource: String, quantity: int)
+signal resource_taken(tile_pos: Vector2i, resource: String, reserve: int)
 signal egg_laid(egg_id: int, tile_pos: Vector2i)
 signal egg_hatched(egg_id: int)
 signal egg_died(egg_id: int)
@@ -26,6 +26,12 @@ func process_resource_update(data) -> void:
 		tile_updated.emit(tile_pos, tile_resources)
 
 func process_command(cmd: Dictionary) -> void:
+	# The server announces the real end of the game ({"type":"game_end","winner_team":...}).
+	# It carries no "cmd" field, so it has to be recognised before the generic checks.
+	if cmd.get("type", "") == "game_end":
+		_game_end(cmd)
+		return
+
 	var command: String = cmd.get("cmd", "")
 	if command.is_empty():
 		if (cmd.has("type") and cmd.get("type") == "event" and \
@@ -83,7 +89,8 @@ func _rotate(cmd: Dictionary, direction: int) -> void:
 	var player: GameData.PlayerData = GameData.get_player(id)
 	if not player:
 		push_error("CommandProcessor: rotate: player %d not found" % id)
-	
+		return
+
 	var new_orientation: int = GameData.players[id].orientation + 1 if direction > 0 else GameData.players[id].orientation - 1
 	
 	if new_orientation > 4:
@@ -98,25 +105,42 @@ func _rotate(cmd: Dictionary, direction: int) -> void:
 	return
 
 func _prend(cmd: Dictionary) -> void:
-	var id: int = cmd.get("player_id")
-	var pos: Vector2i = GameData.players[id].pos
-	var target: String = cmd.get("arg")
-	
+	var id: int = cmd.get("player_id", -1)
+	var target: String = cmd.get("arg", "")
+	var player: GameData.PlayerData = GameData.get_player(id)
+	if not player:
+		push_error("CommandProcessor: prend: player %d not found" % id)
+		return
+	var pos: Vector2i = player.pos
+	if not GameData.tiles.has(pos) or not GameData.tiles[pos].resources.has(target) \
+			or not player.inventory.has(target):
+		push_error("CommandProcessor: prend: bad tile %s or resource '%s'" % [str(pos), target])
+		return
+
 	print("%d is picking up %s at %d-%d" % [id, target, pos.x, pos.y])
 
 	var tile_reserve: int = GameData.tiles[pos].resources[target]
 	if tile_reserve > 0:
 		# Take resource from tile, add it to player inventory
 		GameData.tiles[pos].resources[target] -= 1
-		GameData.players[id].inventory[target] += 1
-		resource_taken.emit(pos, target, tile_reserve)
+		player.inventory[target] += 1
+		# emit what is LEFT on the tile (same meaning as in _pose)
+		resource_taken.emit(pos, target, GameData.tiles[pos].resources[target])
 
 	return
 
 func _pose(cmd: Dictionary) -> void:
-	var id: int = cmd.get("player_id")
-	var pos: Vector2i = GameData.players[id].pos
-	var target: String = cmd.get("arg")
+	var id: int = cmd.get("player_id", -1)
+	var target: String = cmd.get("arg", "")
+	var player: GameData.PlayerData = GameData.get_player(id)
+	if not player:
+		push_error("CommandProcessor: pose: player %d not found" % id)
+		return
+	var pos: Vector2i = player.pos
+	if not GameData.tiles.has(pos) or not GameData.tiles[pos].resources.has(target) \
+			or not player.inventory.has(target):
+		push_error("CommandProcessor: pose: bad tile %s or resource '%s'" % [str(pos), target])
+		return
 
 	print("%d is putting down %s at %d-%d" % [id, target, pos.x, pos.y])
 
@@ -129,7 +153,10 @@ func _pose(cmd: Dictionary) -> void:
 	return
 
 func _fork(cmd: Dictionary) -> void:
-	var id: int = cmd.get("player_id")
+	var id: int = cmd.get("player_id", -1)
+	if not GameData.players.has(id) or not GameData.tiles.has(GameData.players[id].pos):
+		push_error("CommandProcessor: fork: player %d or its tile not found" % id)
+		return
 	var data = GameData.EggData.new(id)
 	data.id = GameData.eggs.size()
 	data.layer_id = id
@@ -163,20 +190,20 @@ func _death(cmd: Dictionary) -> void:
 	return
 
 func _level_up(cmd: Dictionary) -> void:
-	var id: int = cmd.get("player_id")
-	print(cmd)
+	var id: int = cmd.get("player_id", -1)
+	if not GameData.players.has(id):
+		push_error("CommandProcessor: level_up: player %d not found" % id)
+		return
 	GameData.players[id].level = min(8, GameData.players[id].level + 1)
 
 	player_leveled_up.emit(id, GameData.players[id].level)
-	
+
 	#leader cell management
 	if GameData.leading_level < GameData.players[id].level:
 		GameData.update_leader_status.emit(GameData.players[id].team, GameData.players[id].level)
-		
-	if GameData.players[id].level == 8:
-		print("GAME ENDING WITH WINNER:", GameData.players[id].team)
-		game_over.emit(GameData.players[id].team)
-		
+
+	# NOTE: reaching level 8 does NOT end the game. The subject requires 6 players of one team
+	# at max level; the server decides and tells us with "game_end" (see _game_end).
 	return
 
 func _egg_hatch(cmd: Dictionary) -> void:
@@ -188,7 +215,9 @@ func _egg_death(cmd: Dictionary) -> void:
 	return
 
 func _game_end(cmd: Dictionary) -> void:
-	print("Processing ", cmd.get("cmd", ""))
+	var winner: String = str(cmd.get("winner_team", ""))
+	print("GAME OVER, winner: ", winner)
+	game_over.emit(winner)
 	return
 
 # helpers
