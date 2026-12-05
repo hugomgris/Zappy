@@ -54,7 +54,7 @@ Result TcpSocket::pollConnect(int timeoutMs) {
 	pfd.fd = _fd;
 	pfd.events = POLLOUT | POLLERR | POLLHUP;
 
-	const int rc = ::poll(&pfd, 1, timeoutMs); std::cout << "poll rc=" << rc << " revents=" << pfd.revents << std::endl;
+	const int rc = ::poll(&pfd, 1, timeoutMs);
 	if (rc == 0) {
 		if (timeoutMs == 0) {
 			return Result::success();

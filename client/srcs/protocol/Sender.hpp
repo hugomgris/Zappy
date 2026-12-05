@@ -24,7 +24,7 @@ class Sender {
 
 	public:
 		explicit Sender(WebsocketClient& ws);
-		~Sender() = default;
+		virtual ~Sender() = default;
 
 		Result sendLogin(const std::string& teamName, const std::string& key="SOME_KEY");
 

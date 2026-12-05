@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <math.h>
+#include <limits.h>
 #include <cJSON.h>
 #include "game_structs.h"
 #include "../time_api/time_api.h"
@@ -611,10 +612,18 @@ static int m_team_remove_player_from_team(player *p)
     }
     else
     {
-        if (t->current_players <= 0)
-            return ERROR;
-        t->current_players--;
-        t->players[t->current_players] = 0;
+        /* find THIS player's entry (swap-with-last), do not blindly drop the last slot */
+        for (i = 0; i < t->current_players; i++)
+        {
+            if (t->players[i] == p->id)
+            {
+                t->players[i] = t->players[t->current_players - 1];
+                t->players[t->current_players - 1] = 0;
+                t->current_players--;
+                return SUCCESS;
+            }
+        }
+        return ERROR;
     }
     return SUCCESS;
 }
@@ -1051,12 +1060,24 @@ static int m_command_expulse(void* _p, void* _arg)
         case WEST: new_x = (p->pos.x + m_server.map_x - 1) % m_server.map_x; break;
     }
 
-    for (it = t->players; it; it = it->next_on_tile)
+    /* Nothing to push when the destination is this very tile (map of width/height 1). */
+    if (new_x == p->pos.x && new_y == p->pos.y)
+        return server_create_response_to_command(p->id, "expulse", NULL, "ok");
+
+    /* The victim comes from the square opposite to the push direction, and
+     * K is given relative to the victim's own orientation (subject III.11). */
+    int from_dir = (p->dir + 2) % 4;
+
+    /* m_game_move_player() unlinks `it` and clears its next_on_tile: save the
+     * successor before moving, otherwise only the first victim is pushed. */
+    player* next;
+    for (it = t->players; it; it = next)
     {
-        if (it->id == p->id)
+        next = it->next_on_tile;
+        if (it->id == p->id || it->to_be_claimed)
             continue;
 
-        dir_string = direction_table[p->dir][p->dir];
+        dir_string = direction_table[it->dir][from_dir];
 
         m_game_move_player(it, new_x, new_y);
         server_create_response_to_command(it->id, "deplacement", NULL, (char*)dir_string);
@@ -1131,7 +1152,9 @@ static int m_command_broadcast(void* _p, void* _arg)
     for (i = 0; i < m_server.client_count; i++)
     {
         c = m_server.clients[i];
-        if (!c || !c->player)
+        /* Skip unhatched/unclaimed egg players: they have no connection, and their
+         * `id` is an index in m_server.clients[], not a socket fd. */
+        if (!c || !c->player || c->player->to_be_claimed || c->socket_fd < 0)
             continue;
 
         receiver = c->player;
@@ -1279,7 +1302,7 @@ static int m_game_check_can_incantation(player* p, bool check_items)
             return ERROR;
         }
         if (t->items.phiras < reqs->inv.phiras) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW PHIRAS\n", p->id, p->level, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW PHIRAS\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
@@ -1431,6 +1454,7 @@ static int m_egg_create_player(void* _egg, void* _arg)
     egg = (t_egg*)_egg;
 
     p = malloc(sizeof(player));
+    memset(p, 0, sizeof(player)); /* no garbage in is_leader, next_on_tile, ... */
     p->team_id = egg->team_id;
     p->pos.x = egg->pos.x;
     p->pos.y = egg->pos.y;
@@ -1447,6 +1471,7 @@ static int m_egg_create_player(void* _egg, void* _arg)
 
     // server_create_response_to_command(p->id, "egg", NULL, "ok");
     c = malloc(sizeof(client));
+    memset(c, 0, sizeof(client));
     c->player = p;
     c->socket_fd = -1; /* will be set once claimed. */
     memset(&c->event_buffer, 0, sizeof(event_buffer));
@@ -1483,8 +1508,8 @@ static int m_command_fork(void* _p, void* _arg)
 
     FT_LIST_ADD_LAST(&m_eggs, egg);
 
-    log_msg(LOG_LEVEL_INFO, "Player %d (team %d) forked egg %d at (%d,%d) to hatch at %d\n",
-                p->id, p->team_id + 1, egg->id, egg->pos.x, egg->pos.y, egg->event.exec_time);
+    log_msg(LOG_LEVEL_INFO, "Player %d (team %d) forked egg %d at (%d,%d) to hatch at %lu\n",
+                p->id, p->team_id + 1, egg->id, egg->pos.x, egg->pos.y, (unsigned long)egg->event.exec_time);
 
     return server_create_response_to_command(p->id, "fork", NULL, "ok");
 }
@@ -1668,7 +1693,7 @@ static int m_command_avance(void* _p, void* _arg)
     
     // ADD THIS DEBUG
     log_msg(LOG_LEVEL_INFO, "Executing avance for player %d  at level %d at (%d,%d) facing %d\n", 
-            p->id, p->pos.x, p->pos.y, p->dir);
+            p->id, p->level, p->pos.x, p->pos.y, p->dir);
     
     new_x = p->pos.x;
     new_y = p->pos.y;
@@ -1893,6 +1918,30 @@ int game_register_player(int fd, char *team_name)
     return SUCCESS;
 }
 
+/* Forget an observer whose socket is gone, so nothing is written to a dead (and
+ * soon recycled) fd. No-op if `fd` is not a registered observer. */
+void game_remove_observer(int fd)
+{
+    int i;
+    int count;
+
+    if (!m_server.observers)
+        return;
+
+    for (count = 0; m_server.observers[count]; count++)
+        ;
+    for (i = 0; i < count; i++)
+    {
+        if (m_server.observers[i]->socket_fd != fd)
+            continue;
+        free(m_server.observers[i]);
+        m_server.observers[i] = m_server.observers[count - 1];
+        m_server.observers[count - 1] = NULL;
+        log_msg(LOG_LEVEL_INFO, "Observer %d unregistered\n", fd);
+        return;
+    }
+}
+
 bool game_fd_is_observer(int fd)
 {
     observer** observers;
@@ -1926,7 +1975,21 @@ int game_execute_obs_action(int fd, char *cmd, char *_arg)
         return ERROR;
     }
 
-    time_api_update_t(NULL, atoi(_arg));
+    if (_arg == NULL)
+    {
+        log_msg(LOG_LEVEL_WARN, "Observer %d sent 'time' without a value\n", fd);
+        return ERROR;
+    }
+
+    char *end = NULL;
+    long  value = strtol(_arg, &end, 10);
+    if (end == _arg || *end != '\0' || value <= 0 || value > INT_MAX)
+    {
+        log_msg(LOG_LEVEL_WARN, "Observer %d sent an invalid time divider '%s'\n", fd, _arg);
+        return ERROR;
+    }
+
+    time_api_update_t(NULL, (int)value);
 
     server_create_response_to_command(fd, "time", NULL, "OK");
 
@@ -2012,8 +2075,9 @@ int game_player_die(client *c)
     }
 
     m_game_print_players_on_tile(MAP(c->player->pos.x, c->player->pos.y));
-    log_msg(LOG_LEVEL_DEBUG, "Player %d has died. '%d', '%d'\n", c->socket_fd, c->player->die_time, c->player->start_time);
-    log_msg(LOG_LEVEL_DEBUG, "Actual time: %d\n", time_api_get_local()->current_time_units);
+    log_msg(LOG_LEVEL_DEBUG, "Player %d has died. '%lu', '%lu'\n", c->socket_fd,
+            (unsigned long)c->player->die_time, (unsigned long)c->player->start_time);
+    log_msg(LOG_LEVEL_DEBUG, "Actual time: %lu\n", (unsigned long)time_api_get_local()->current_time_units);
 
     log_msg(LOG_LEVEL_DEBUG, "Player inventory:\n");
     log_msg(LOG_LEVEL_DEBUG, " - nourriture: %d\n", c->player->inv.nourriture);
@@ -2040,9 +2104,10 @@ int game_player_die(client *c)
 
     m_game_remove_player_from_tile(c->player);
 
-    server_create_response_to_command(c->socket_fd, "-", "die", "died");
+    if (c->socket_fd >= 0)
+        server_create_response_to_command(c->socket_fd, "-", "die", "died");
     log_msg(LOG_LEVEL_DEBUG, "Player %d has died\n", c->socket_fd);
-    if (!c->player->to_be_claimed)
+    if (!c->player->to_be_claimed && c->socket_fd >= 0)
     {
         ret = server_remove_client(c->socket_fd);
         if (ret == ERROR)
@@ -2125,7 +2190,7 @@ int game_play()
         {
             break;
         }
-        log_msg(LOG_LEVEL_DEBUG, "Egg %d hatched at %d\n", egg->id, egg->event.exec_time);
+        log_msg(LOG_LEVEL_DEBUG, "Egg %d hatched at %lu\n", egg->id, (unsigned long)egg->event.exec_time);
         FT_LIST_POP_FIRST(&m_eggs);
         free(egg);
         egg = m_eggs;
@@ -2160,6 +2225,11 @@ int game_kill_player(int fd)
 
     c->player->die_time = 0;
     c->player->inv.nourriture = 0;
+
+    /* The caller (REMOVE_CLIENT) closes the socket right after this call. Mark the
+     * connection as gone so game_player_die() neither writes to this fd number nor
+     * queues a second close of it (by then it may belong to a brand new client). */
+    c->socket_fd = -1;
 
     return SUCCESS;
 }
