@@ -92,6 +92,7 @@ void log_msg(log_level level, const char *fmt, ...)
 
     /* avoid circular reference with time API */
     if (inside_logger) return;
+    if (!fmt) return;
     inside_logger = true;
 
     tu = time_get_current_time_units(NULL);
