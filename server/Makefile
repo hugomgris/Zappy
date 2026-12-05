@@ -3,12 +3,13 @@ NAME = zappy
 #########
 RM = rm -rf
 CC = cc
-# CFLAGS = -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  -lpthread #-DDEBUG
-# CFLAGS = -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  -DUSE_SSL #-DDEBUG
-CFLAGS = -Werror -Wextra -Wall -g -O0 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc -DUSE_SSL #-DDEBUG
-# CFLAGS = -Werror -Wextra -Wall -g -fsanitize=thread -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc -DUSE_SSL #-DDEBUG
-LDFLAGS = -L$(OPENSSL_BUILD_DIR)/lib -lssl -lcrypto -lm
-RELEASE_CFLAGS = -Werror -Wextra -Wall -g -O3
+# CFLAGS		= -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  -lpthread #-DDEBUG
+# CFLAGS		= -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  -DUSE_SSL #-DDEBUG
+CFLAGS			= -std=gnu17 $(WARN_FLAGS) -g -O0 $(SSL_INC) -I$(CJSON_DIR) -Iinc -DUSE_SSL
+# CFLAGS		= -Werror -Wextra -Wall -g -fsanitize=thread -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc -DUSE_SSL #-DDEBUG
+LDFLAGS 		= $(SSL_LIB) -lm
+RELEASE_CFLAGS  = -std=gnu17 $(WARN_FLAGS) -g -O3 $(SSL_INC) -I$(CJSON_DIR) -Iinc -DUSE_SSL
+SANITIZE_CFLAGS = -std=gnu17 $(WARN_FLAGS) -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined $(SSL_INC) -I$(CJSON_DIR) -Iinc -DUSE_SSL
 #########
 
 #########
@@ -22,18 +23,20 @@ vpath %.c srcs srcs/parse_arg srcs/server inc srcs/game srcs/time_api srcs/log
 OBJ_DIR = objs
 
 #########
-THIRD_PARTY_PATH = third_party
-
-OPENSSL_SRC_DIR := third_party/openssl
-OPENSSL_INSTALL_DIR := third_party/openssl_install
-
-OPENSSL_BUILD_DIR := third_party/openssl_build
-OPENSSL_BUILD_DONE := $(OPENSSL_INSTALL_DIR)/lib/libssl.a
+THIRD_PARTY_PATH    := third_party
+OPENSSL_SRC_DIR     := $(THIRD_PARTY_PATH)/openssl
+OPENSSL_INSTALL_DIR := $(THIRD_PARTY_PATH)/openssl_install
+OPENSSL_BUILD_DIR   := $(THIRD_PARTY_PATH)/openssl_build
+OPENSSL_DIR         ?= $(OPENSSL_BUILD_DIR)
 
 CJSON_DIR := $(THIRD_PARTY_PATH)/cJSON
 CJSON_SRC := $(CJSON_DIR)/cJSON.c
 CJSON_OBJ := $(OBJ_DIR)/cJSON.o
 CJSON_LIB := $(OBJ_DIR)/libcjson.a
+
+WARN_FLAGS	= -Wall -Wextra -Werror
+SSL_INC		= -I$(OPENSSL_DIR)/include
+SSL_LIB		= -L$(OPENSSL_DIR)/lib -lssl -lcrypto
 #########
 
 #########
@@ -48,8 +51,7 @@ $(OBJ_DIR)/%.o: %.c
 
 
 all: .gitignore create_cert check_openssl
-
-	$(MAKE) $(NAME)
+	$(MAKE) $(NAME) CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
 
 $(NAME): $(OBJ) $(CJSON_LIB) Makefile
 	$(CC) $(CFLAGS) $(OBJ) $(CJSON_LIB) -o $(NAME) $(LDFLAGS) -ldl -lpthread
@@ -78,6 +80,12 @@ fclean: clean
 	rm -rf $(OPENSSL_INSTALL_DIR)
 	@echo "EVERYTHING REMOVED   "
 
+sanitize: fclean
+	$(MAKE) all CFLAGS="$(SANITIZE_CFLAGS)" LDFLAGS="$(SSL_LIB) -lm -fsanitize=address,undefined"
+
+test: $(NAME)
+	bash ../tests/server/run_tests.sh
+
 re: fclean
 	$(MAKE) all CFLAGS="$(CFLAGS)"
 
@@ -98,7 +106,7 @@ re: fclean
 		echo ".gitignore already exists."; \
 	fi
 
-.PHONY: all clean fclean re release .gitignore compile_ssl create_cert check_openssl
+.PHONY: all clean fclean re release sanitize test .gitignore compile_ssl create_cert check_openssl
 
 create_cert:
 	@if [ ! -f certs/cert.pem ]; then \
@@ -125,8 +133,9 @@ compile_ssl:
 	@echo "OPENSSL DONE  "
 
 check_openssl:
-	@echo "Checking OpenSSL dependencies..."
-	@if [ ! -f "$(OPENSSL_BUILD_DIR)/lib/libssl.a" ] || [ ! -f "$(OPENSSL_BUILD_DIR)/lib/libcrypto.a" ]; then \
+	@if [ "$(OPENSSL_DIR)" != "$(OPENSSL_BUILD_DIR)" ]; then \
+		echo "✓ Using external OpenSSL at $(OPENSSL_DIR)"; \
+	elif [ ! -f "$(OPENSSL_BUILD_DIR)/lib/libssl.a" ] || [ ! -f "$(OPENSSL_BUILD_DIR)/lib/libcrypto.a" ]; then \
 		echo "⚠️  OpenSSL libraries incomplete or missing. Rebuilding..."; \
 		$(MAKE) compile_ssl; \
 	else \
