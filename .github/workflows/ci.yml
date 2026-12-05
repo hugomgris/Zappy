@@ -66,31 +66,34 @@ jobs:
           if-no-files-found: ignore
 
   # ------------------------------------------------------------------ #
-  #  Server — placeholder, no automated tests yet                       #
+  #  Server — builds the server (release + ASan/UBSan) and runs tests  #
   # ------------------------------------------------------------------ #
-  # server:
-  #   name: Server build
-  #   runs-on: ubuntu-latest
-  #   defaults:
-  #     run:
-  #       working-directory: server
-  #
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #       with:
-  #         submodules: recursive
-  #
-  #     - name: Install dependencies
-  #       run: |
-  #         sudo apt-get update
-  #         sudo apt-get install -y build-essential cmake git
-  #
-  #     - name: Build server
-  #       run: make all
-  #
-  #     # Uncomment when server tests exist:
-  #     # - name: Run server tests
-  #     #   run: make test
+  server:
+    name: Server build & integration tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libssl-dev python3
+
+      - name: Build server (-Wall -Wextra -Werror)
+        run: make re OPENSSL_DIR=/usr
+
+      - name: Run integration tests
+        run: make test OPENSSL_DIR=/usr
+
+      - name: Build server with ASan + UBSan
+        run: make sanitize OPENSSL_DIR=/usr
+
+      - name: Run integration tests under ASan + UBSan
+        run: make test OPENSSL_DIR=/usr
 
   # ------------------------------------------------------------------ #
   #  GUI — placeholder, no automated tests yet                          #

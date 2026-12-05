@@ -76,3 +76,6 @@ server/third_party/openssl_install/
 *.tmp
 *.empty-backup
 gui/zappy/data/mock/connection/*copy.json
+# Python test caches
+__pycache__/
+*.pyc
