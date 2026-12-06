@@ -224,6 +224,10 @@ void parse_free_config()
     m_config_content->CERT_CERT = NULL;
     free(m_config_content->CERT_KEY);
     m_config_content->CERT_KEY = NULL;
+    /* The logger only reads this path once, in log_init() (fopen), which runs before
+     * parse_free_config(): freeing it here is safe and plugs a small leak. */
+    free(m_config_content->LOG_FILE_PATH);
+    m_config_content->LOG_FILE_PATH = NULL;
     free(m_config_content);
     m_config_content = NULL;
 }
