@@ -86,6 +86,36 @@ sanitize: fclean
 test: $(NAME)
 	bash ../tests/server/run_tests.sh
 
+UNIT_DIR        := ../tests/unit
+UNITY_SRC       := $(UNIT_DIR)/vendor/unity.c
+UNIT_TESTS      := $(wildcard $(UNIT_DIR)/test_*.c)
+UNIT_BINS       := $(patsubst $(UNIT_DIR)/%.c,$(OBJ_DIR)/unit/%,$(UNIT_TESTS))
+UNIT_CFLAGS     = -std=gnu17 -DUNITY_INCLUDE_DOUBLE $(WARN_FLAGS) -g -O0 -I$(UNIT_DIR)/vendor -I$(CJSON_DIR) -Iinc -Isrcs/parse_arg -Isrcs/server -Isrcs/game -Isrcs/time_api -Isrcs/log
+UNIT_LDFLAGS    = -lm
+UNIT_SAN_FLAGS  = -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined
+
+# The unit tests #include the server .c files they test, so make cannot see that dependency
+# by itself: list every server source as a prerequisite, otherwise `make test-unit` would
+# keep running a stale binary after a change in the server.
+SRV_SRCS        := $(wildcard srcs/*.c srcs/*/*.c srcs/*/*.h inc/*.c inc/*.h)
+
+$(OBJ_DIR)/unit/%: $(UNIT_DIR)/%.c $(UNITY_SRC) $(SRV_SRCS)
+	@mkdir -p $(@D)
+	$(CC) $(UNIT_CFLAGS) $< $(UNITY_SRC) inc/ft_malloc.c inc/ft_list.c $(CJSON_SRC) -o $@ $(UNIT_LDFLAGS)
+
+test-unit: $(UNIT_BINS)
+	@for bin in $(UNIT_BINS); do \
+		echo "=== Running $$bin ==="; \
+		./$$bin || exit 1; \
+	done
+
+# Same tests built with AddressSanitizer + UBSan (UBSan aborts). The sanitized binaries are
+# removed afterwards so a later plain `make test-unit` cannot pick them up by mistake.
+test-unit-sanitize:
+	$(RM) $(OBJ_DIR)/unit
+	$(MAKE) test-unit UNIT_CFLAGS="$(UNIT_CFLAGS) $(UNIT_SAN_FLAGS)" UNIT_LDFLAGS="$(UNIT_LDFLAGS) -fsanitize=address,undefined"; \
+	rc=$$?; $(RM) $(OBJ_DIR)/unit; exit $$rc
+
 re: fclean
 	$(MAKE) all CFLAGS="$(CFLAGS)"
 
@@ -106,7 +136,7 @@ re: fclean
 		echo ".gitignore already exists."; \
 	fi
 
-.PHONY: all clean fclean re release sanitize test .gitignore compile_ssl create_cert check_openssl
+.PHONY: all clean fclean re release sanitize test test-unit test-unit-sanitize .gitignore compile_ssl create_cert check_openssl
 
 create_cert:
 	@if [ ! -f certs/cert.pem ]; then \
