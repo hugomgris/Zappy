@@ -43,6 +43,17 @@ assert_alive() {       # the server must still be running when a test ends
     fi
 }
 
+# The server runs here with the shipped `config`, so it must be able to open its log file.
+# (Regression guard: a bug once left the logger with a NULL path: "log_init: fopen: Bad address".
+# Without a log file the startup lines do not even reach the terminal, so check for it explicitly.)
+check_log_opened() {   # $1 = file with the server output
+    if grep -aq "log_init: fopen" "$1"; then
+        echo "FAIL: the server could not open its log file:"
+        grep -a "log_init: fopen" "$1"
+        exit 1
+    fi
+}
+
 wait_port() {
     for _ in $(seq 1 50); do
         if python3 -c "import socket; s=socket.create_connection(('127.0.0.1', $PORT), 0.2); s.close()" 2>/dev/null; then
@@ -63,6 +74,7 @@ start_server() {
     wait_port
     kill -USR1 "$SRV_PID"      # the server starts paused: SIGUSR1 starts the game clock
     sleep 0.5
+    check_log_opened "$SRV_LOG"
 }
 
 stop_server() {
@@ -82,6 +94,7 @@ run_seed() {
     set +e
     (cd "$SERVER_DIR" && "$@" timeout 2 "$SERVER_BIN" -p "$PORT" -x 10 -y 10 -n team1 team2 -c 6 -t 100 > "$SEED_LOG" 2>&1)
     set -e
+    check_log_opened "$SEED_LOG"
     check_sanitizers "$SEED_LOG" "seed run"
 }
 
@@ -101,11 +114,11 @@ check_sanitizers "$TMP_DIR/noconf.log" "no-config run"
 echo "PASS (server stayed alive without config)"
 
 echo "=== 2. RNG seed randomness & ZAPPY_SEED determinism ==="
-run_seed;           S1=$(grep -ao "RNG seed=[0-9]*" "$SEED_LOG" | head -1)
-run_seed;           S2=$(grep -ao "RNG seed=[0-9]*" "$SEED_LOG" | head -1)
+run_seed;           S1=$(grep -ao "RNG seed=[0-9]*" "$SEED_LOG" | head -1 || true)
+run_seed;           S2=$(grep -ao "RNG seed=[0-9]*" "$SEED_LOG" | head -1 || true)
 [ -n "$S1" ] && [ "$S1" != "$S2" ] || { echo "FAIL: identical or empty RNG seeds ($S1 vs $S2)"; exit 1; }
-run_seed env ZAPPY_SEED=42; D1=$(grep -ao "RNG seed=42 (ZAPPY_SEED)" "$SEED_LOG" | head -1)
-run_seed env ZAPPY_SEED=42; D2=$(grep -ao "RNG seed=42 (ZAPPY_SEED)" "$SEED_LOG" | head -1)
+run_seed env ZAPPY_SEED=42; D1=$(grep -ao "RNG seed=42 (ZAPPY_SEED)" "$SEED_LOG" | head -1 || true)
+run_seed env ZAPPY_SEED=42; D2=$(grep -ao "RNG seed=42 (ZAPPY_SEED)" "$SEED_LOG" | head -1 || true)
 [ -n "$D1" ] && [ "$D1" = "$D2" ] || { echo "FAIL: ZAPPY_SEED=42 not deterministic"; exit 1; }
 echo "PASS ($S1 vs $S2; deterministic $D1)"
 
