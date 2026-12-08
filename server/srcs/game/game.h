@@ -14,6 +14,7 @@ int game_execute_obs_action(int fd, char *cmd, char *arg);
 
 int game_get_client_count();
 int m_game_get_client_from_fd(int fd, client **c);
+int game_get_player_id_from_fd(int fd);
 int game_get_team_count();
 int game_get_team_remaining_clients(int fd);
 void game_get_map_size(int *width, int *height);

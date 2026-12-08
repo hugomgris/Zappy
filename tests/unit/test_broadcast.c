@@ -158,6 +158,10 @@ void test_command_broadcast_delivers_via_link_seam_and_skips_unclaimed(void)
     client c_recv = { .socket_fd = 11, .player = &receiver };
     client c_egg  = { .socket_fd = -1, .player = &egg };
     client c_gone = { .socket_fd = -1, .player = &gone };
+    emitter.client  = &c_emit;
+    receiver.client = &c_recv;
+    egg.client      = &c_egg;
+    gone.client     = &c_gone;
     client *slots[4] = { &c_emit, &c_recv, &c_egg, &c_gone };
 
     m_server.map_x = 10;

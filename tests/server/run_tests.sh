@@ -136,7 +136,14 @@ assert_alive
 stop_server
 echo "PASS"
 
-echo "=== 5. Command burst chaining (burst_test.py; expected failure until S5) ==="
+echo "=== 5. Player ids end to end (ids_test.py) ==="
+start_server
+ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/ids_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
+echo "=== 6. Command burst chaining (burst_test.py; expected failure until S5) ==="
 start_server
 set +e
 ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/burst_test.py" 100 5

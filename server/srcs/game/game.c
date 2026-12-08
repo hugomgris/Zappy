@@ -101,6 +101,38 @@ int EGG_HATCH_DELAY = 600;
 int m_incantation_time = 0;
 static int m_easy_ascension_mode = 0;
 static int m_winner_team_id = -1;
+static int m_next_player_id = 1;
+
+static inline int m_player_fd(const player *p)
+{
+    if (!p || !p->client || p->to_be_claimed)
+        return -1;
+    return p->client->socket_fd;
+}
+
+static int m_player_respond(const player *p, char *cmd, char *arg, char *status)
+{
+    int fd = m_player_fd(p);
+    if (fd < 0)
+        return SUCCESS;
+    return server_create_response_to_command(fd, cmd, arg, status);
+}
+
+static int m_player_send_msg(const player *p, char *cmd, char *arg, char *status)
+{
+    int fd = m_player_fd(p);
+    if (fd < 0)
+        return SUCCESS;
+    return server_create_response_msg(fd, cmd, arg, status);
+}
+
+static int m_player_send_json(const player *p, void *json)
+{
+    int fd = m_player_fd(p);
+    if (fd < 0)
+        return SUCCESS;
+    return server_send_json(fd, json);
+}
 t_egg* m_eggs = NULL;
 int m_egg_count = 0;
 
@@ -544,6 +576,35 @@ int m_game_get_client_from_fd(int fd, client **c)
     return ERROR;
 }
 
+static int m_game_get_client_from_player_id(int player_id, client **c)
+{
+    int i;
+
+    if (!m_server.clients)
+        return ERROR;
+
+    for (i = 0; i < m_server.client_count; i++)
+    {
+        if (m_server.clients[i] && m_server.clients[i]->player && m_server.clients[i]->player->id == player_id)
+        {
+            *c = m_server.clients[i];
+            return SUCCESS;
+        }
+    }
+    return ERROR;
+}
+
+int game_get_player_id_from_fd(int fd)
+{
+    client *c;
+
+    if (fd < 0)
+        return -1;
+    if (m_game_get_client_from_fd(fd, &c) == SUCCESS && c && c->player)
+        return c->player->id;
+    return -1;
+}
+
 static int m_team_add_player_to_team(player *p)
 {
     int team_id;
@@ -794,7 +855,7 @@ int m_command_voir(void* _p, void* _arg)
         }
     }
 
-    server_send_json(p->id, root);
+    m_player_send_json(p, root);
     /* DEBUG */
     // char* json = cJSON_Print(root);
     // fprintf(stderr, "Player %d t(%d,%d) dir(", p->id, p->pos.x, p->pos.y);
@@ -838,7 +899,7 @@ static int m_command_inventaire(void* _p, void* _arg)
 
     cJSON_AddItemToObject(root, "inventaire", inv);
 
-    server_send_json(p->id, root);
+    m_player_send_json(p, root);
     cJSON_Delete(root);
 
     return SUCCESS;
@@ -964,7 +1025,7 @@ static int m_command_prend(void* _p, void* _arg)
     arg = (char*)_arg;
 
     if (!arg)
-        return server_create_response_to_command(p->id, "prend", "Invalid arg.", "ko");
+        return m_player_respond(p, "prend", "Invalid arg.", "ko");
 
     type = UNKNOWN;
     for (i = 0; inventory_names[i].name; i++)
@@ -977,11 +1038,11 @@ static int m_command_prend(void* _p, void* _arg)
     }
 
     if (type == UNKNOWN)
-        ret =  server_create_response_to_command(p->id, "prend", "Unknown type.", "ko");
+        ret =  m_player_respond(p, "prend", "Unknown type.", "ko");
     else if (m_helper_items_to_tiles(MAP(p->pos.x, p->pos.y), p, -1, type) == ERROR)
-        ret = server_create_response_to_command(p->id, "prend", arg, "ko");
+        ret = m_player_respond(p, "prend", arg, "ko");
     else {
-        ret = server_create_response_to_command(p->id, "prend", arg, "ok");
+        ret = m_player_respond(p, "prend", arg, "ok");
 
         log_msg(LOG_LEVEL_WARN, "Player %d picked %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
         m_print_tile(p->pos.x, p->pos.y);
@@ -1001,7 +1062,7 @@ static int m_command_pose(void* _p, void* _arg)
     p = (player*)_p;
     arg = (char*)_arg;
     if (!arg)
-        return server_create_response_to_command(p->id, "pose", "Invalid arg.", "ko");
+        return m_player_respond(p, "pose", "Invalid arg.", "ko");
     
     type = UNKNOWN;
     for (i = 0; inventory_names[i].name; i++)
@@ -1014,11 +1075,11 @@ static int m_command_pose(void* _p, void* _arg)
     }
 
     if (type == UNKNOWN)
-        ret = server_create_response_to_command(p->id, "pose", "Unknown type.", "ko");
+        ret = m_player_respond(p, "pose", "Unknown type.", "ko");
     else if (m_helper_items_to_tiles(MAP(p->pos.x, p->pos.y), p, 1, type) == ERROR)
-        ret = server_create_response_to_command(p->id, "pose", arg, "ko");
+        ret = m_player_respond(p, "pose", arg, "ko");
     else {
-        ret = server_create_response_to_command(p->id, "pose", arg, "ok");
+        ret = m_player_respond(p, "pose", arg, "ok");
         log_msg(LOG_LEVEL_WARN, "Player %d POSED %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
         m_print_tile(p->pos.x, p->pos.y);
     }
@@ -1047,7 +1108,7 @@ static int m_command_expulse(void* _p, void* _arg)
     p = (player*)_p;
     t = MAP(p->pos.x, p->pos.y);
     if (t->players == NULL)
-        return server_create_response_to_command(p->id, "expulse", NULL, "ok");
+        return m_player_respond(p, "expulse", NULL, "ok");
 
     new_x = p->pos.x;
     new_y = p->pos.y;
@@ -1062,7 +1123,7 @@ static int m_command_expulse(void* _p, void* _arg)
 
     /* Nothing to push when the destination is this very tile (map of width/height 1). */
     if (new_x == p->pos.x && new_y == p->pos.y)
-        return server_create_response_to_command(p->id, "expulse", NULL, "ok");
+        return m_player_respond(p, "expulse", NULL, "ok");
 
     /* The victim comes from the square opposite to the push direction, and
      * K is given relative to the victim's own orientation (subject III.11). */
@@ -1080,10 +1141,10 @@ static int m_command_expulse(void* _p, void* _arg)
         dir_string = direction_table[it->dir][from_dir];
 
         m_game_move_player(it, new_x, new_y);
-        server_create_response_to_command(it->id, "deplacement", NULL, (char*)dir_string);
+        m_player_respond(it, "deplacement", NULL, (char*)dir_string);
     }
 
-    return server_create_response_to_command(p->id, "expulse", NULL, "ok");
+    return m_player_respond(p, "expulse", NULL, "ok");
 }
 
 static int minimal_delta(int delta, int max)
@@ -1137,8 +1198,6 @@ int compute_broadcast_direction(int listener_x, int listener_y, int listener_dir
     return K;
 }
 
-int server_create_response_msg(int fd, char *cmd, char *arg, char* status);
-
 static int m_command_broadcast(void* _p, void* _arg)
 {
     player *emitter = (player*)_p;
@@ -1166,10 +1225,10 @@ static int m_command_broadcast(void* _p, void* _arg)
 
         // server_create_response_to_command(receiver->id, "message", k_str, text);
         // int server_create_response_msg(int fd, char *cmd, char *arg, char* status)
-        server_create_response_msg(receiver->id, "message", text, k_str);
+        m_player_send_msg(receiver, "message", text, k_str);
     }
 
-    return server_create_response_to_command(emitter->id, "broadcast", NULL, "ok");
+    return m_player_respond(emitter, "broadcast", NULL, "ok");
 }
 
 /*
@@ -1196,7 +1255,7 @@ static int m_command_claim_leader(void* _p, void* _arg)
     p = (player*)_p;
 
     if (p->team_id < 0 || p->team_id >= m_server.team_count)
-        return server_create_response_to_command(p->id, "claim_leader", NULL, "ko");
+        return m_player_respond(p, "claim_leader", NULL, "ko");
 
     t   = &m_server.teams[p->team_id];
     bit = (uint8_t)(1u << (p->level - 1));
@@ -1207,7 +1266,7 @@ static int m_command_claim_leader(void* _p, void* _arg)
         log_msg(LOG_LEVEL_INFO,
             "claim_leader: player %d (team %s, level %d) — KO, leader already exists\n",
             p->id, t->name, p->level);
-        return server_create_response_to_command(p->id, "claim_leader", NULL, "ko");
+        return m_player_respond(p, "claim_leader", NULL, "ko");
     }
 
     t->leader_flags |= bit;
@@ -1217,7 +1276,7 @@ static int m_command_claim_leader(void* _p, void* _arg)
         "claim_leader: player %d (team %s, level %d) — OK, now leader\n",
         p->id, t->name, p->level);
 
-    return server_create_response_to_command(p->id, "claim_leader", NULL, "ok");
+    return m_player_respond(p, "claim_leader", NULL, "ok");
 }
 
 /*
@@ -1246,7 +1305,7 @@ static int m_command_disband_leader(void* _p, void* _arg)
         "disband_leader: player %d team %d — clearing bit for leader_level=%d (current level=%d)\n",
         p->id, p->team_id, p->leader_level, p->level);
 
-    return server_create_response_to_command(p->id, "disband_leader", NULL, "ok");
+    return m_player_respond(p, "disband_leader", NULL, "ok");
 }
 
 /* For incantation to happen, the tile where the player is must have
@@ -1347,13 +1406,13 @@ static int m_command_real_incantation(void* _p, void* _arg)
     if (p->level != initial_level)
     {
         m_team_clear_leader_flag(p->team_id, initial_level);
-        return server_create_response_to_command(p->id, "incantation", NULL, "ko");
+        return m_player_respond(p, "incantation", NULL, "ko");
     }
 
     if (m_game_check_can_incantation(p, false) == ERROR)
     {
         m_team_clear_leader_flag(p->team_id, p->level);
-        return server_create_response_to_command(p->id, "incantation", NULL, "ko");
+        return m_player_respond(p, "incantation", NULL, "ko");
     }
 
     p2 = t->players;
@@ -1364,14 +1423,14 @@ static int m_command_real_incantation(void* _p, void* _arg)
             p2->level++;
             p2->is_leader = 0; 
             // server_create_response_to_command(p2->id, "incantation", NULL, "Level up!");
-            server_create_response_msg(p2->id, "event", NULL, "level_up");
+            m_player_send_msg(p2, "event", NULL, "level_up");
         }
         p2 = p2->next_on_tile;
     }
 
     m_team_clear_leader_flag(p->team_id, initial_level);
 
-    return server_create_response_to_command(p->id, "incantation", NULL, "ok");
+    return m_player_respond(p, "incantation", NULL, "ok");
 }
 
 static int m_command_incantation(void* _p, void* _arg)
@@ -1390,18 +1449,18 @@ static int m_command_incantation(void* _p, void* _arg)
     if (m_easy_ascension_mode)
     {
         if (p->level > LEVEL_MAX)
-            return server_create_response_to_command(p->id, "incantation", NULL, "ko");
+            return m_player_respond(p, "incantation", NULL, "ko");
 
         p->level++;
-        server_create_response_msg(p->id, "event", NULL, "level_up");
-        return server_create_response_to_command(p->id, "incantation", NULL, "ok");
+        m_player_send_msg(p, "event", NULL, "level_up");
+        return m_player_respond(p, "incantation", NULL, "ok");
     }
 
     if (p->level > LEVEL_MAX)
-        return server_create_response_to_command(p->id, "incantation", NULL, "ko");
+        return m_player_respond(p, "incantation", NULL, "ko");
 
     if (m_game_check_can_incantation(p, true) == ERROR)
-        return server_create_response_to_command(p->id, "incantation", NULL, "ko");
+        return m_player_respond(p, "incantation", NULL, "ko");
 
     t = MAP(p->pos.x, p->pos.y);
     reqs = &level_reqs[p->level - 1]; /* if level 0, we'll go to 0 pos to check */
@@ -1417,9 +1476,10 @@ static int m_command_incantation(void* _p, void* _arg)
         t->items.thystame -= reqs->inv.thystame;
     }
 
-    if (m_game_get_client_from_fd(p->id, &c) == ERROR)
+    c = p->client;
+    if (!c || c->socket_fd < 0)
     {
-        log_msg(LOG_LEVEL_WARN, "Failed to get client from fd %d\n", p->id);
+        log_msg(LOG_LEVEL_WARN, "Failed to get active client for player %d\n", p->id);
         return ERROR;
     }
 
@@ -1433,7 +1493,7 @@ static int m_command_incantation(void* _p, void* _arg)
         {
             if (p2->id != p->id)
             {
-                server_create_response_msg(p2->id, "event", NULL, "incantation_start");
+                m_player_send_msg(p2, "event", NULL, "incantation_start");
             }
         }
         p2 = p2->next_on_tile;
@@ -1441,7 +1501,7 @@ static int m_command_incantation(void* _p, void* _arg)
 
     time_api_schedule_client_event_front(NULL, &c->event_buffer, m_incantation_time, m_command_real_incantation, p, strdup(level));
 
-    return server_create_response_to_command(p->id, "incantation", NULL, "in_progress");
+    return m_player_respond(p, "incantation", NULL, "in_progress");
 }
 
 static int m_egg_create_player(void* _egg, void* _arg)
@@ -1469,14 +1529,16 @@ static int m_egg_create_player(void* _egg, void* _arg)
 
     m_game_add_player_to_tile(MAP(egg->pos.x, egg->pos.y), p);
 
-    // server_create_response_to_command(p->id, "egg", NULL, "ok");
+    // m_player_respond(p, "egg", NULL, "ok");
     c = malloc(sizeof(client));
     memset(c, 0, sizeof(client));
     c->player = p;
     c->socket_fd = -1; /* will be set once claimed. */
     memset(&c->event_buffer, 0, sizeof(event_buffer));
 
-    p->id = m_add_client_to_server(c);
+    p->client = c;
+    p->id = m_next_player_id++;
+    m_add_client_to_server(c);
     log_msg(LOG_LEVEL_INFO, "Egg %d created player %d at (%d,%d) for team %d\n",
         egg->id, p->id, p->pos.x, p->pos.y, p->team_id + 1);
 
@@ -1511,7 +1573,7 @@ static int m_command_fork(void* _p, void* _arg)
     log_msg(LOG_LEVEL_INFO, "Player %d (team %d) forked egg %d at (%d,%d) to hatch at %lu\n",
                 p->id, p->team_id + 1, egg->id, egg->pos.x, egg->pos.y, (unsigned long)egg->event.exec_time);
 
-    return server_create_response_to_command(p->id, "fork", NULL, "ok");
+    return m_player_respond(p, "fork", NULL, "ok");
 }
 
 static int m_command_connect_nbr(void* _p, void* _arg)
@@ -1531,7 +1593,7 @@ static int m_command_connect_nbr(void* _p, void* _arg)
 
     snprintf(number, sizeof(number), "%d", remaining);
 
-    return server_create_response_to_command(p->id, "connect_nbr", number,  NULL);
+    return m_player_respond(p, "connect_nbr", number,  NULL);
 }
 
 static int m_game_get_winner_team_id(void)
@@ -1646,7 +1708,7 @@ static int m_command_droite(void* _p, void* _arg)
             break;
     }
 
-    ret = server_create_response_to_command(p->id, "droite", arg, "ok");
+    ret = m_player_respond(p, "droite", arg, "ok");
 
     return ret;
 }
@@ -1675,7 +1737,7 @@ static int m_command_gauche(void* _p, void* _arg)
             break;
     }
 
-    ret = server_create_response_to_command(p->id, "gauche", arg, "ok");
+    ret = m_player_respond(p, "gauche", arg, "ok");
 
     return ret;
 }
@@ -1709,7 +1771,7 @@ static int m_command_avance(void* _p, void* _arg)
     
     log_msg(LOG_LEVEL_INFO, "Player %d moved to (%d,%d)\n", p->id, new_x, new_y);
  
-    ret = server_create_response_to_command(p->id, "avance", arg, "ok");
+    ret = m_player_respond(p, "avance", arg, "ok");
 
     return ret;
 }
@@ -1857,12 +1919,10 @@ int game_register_player(int fd, char *team_name)
     if (TEAM_HAS_P2C(team_id))
     {
         pid = TEAM_GET_LATEST_P2C(team_id);
-        c = m_server.clients[pid];
-        if (c && c->player && c->player->to_be_claimed)
+        if (m_game_get_client_from_player_id(pid, &c) == SUCCESS && c && c->player && c->player->to_be_claimed)
         {
             log_msg(LOG_LEVEL_DEBUG, "Player %d has been claimed!!\n", pid);
-            c->socket_fd = fd; /* Update socket fd */
-            c->player->id = fd; /* Update player id */
+            c->socket_fd = fd; /* Update socket fd; player->id stays stable */
             c->player->to_be_claimed = false; /* No longer waiting to be claimed */
 
             m_server.teams[team_id].p2c_pending--;
@@ -1893,7 +1953,8 @@ int game_register_player(int fd, char *team_name)
     c->player = p;
 
     /* Init player */
-    p->id = fd;
+    p->client = c;
+    p->id = m_next_player_id++;
     p->team_id = team_id;
     p->level = 1;
     p->to_be_claimed = false;
@@ -2089,6 +2150,12 @@ int game_player_die(client *c)
     log_msg(LOG_LEVEL_DEBUG, " - thystame:   %d\n", c->player->inv.thystame);
     log_msg(LOG_LEVEL_DEBUG, "Player position: (%d,%d)\n", c->player->pos.x, c->player->pos.y);
 
+    /* Tell the player (and the observers) BEFORE the client leaves m_server.clients: the observer
+     * layer maps the connection back to the player id by looking the client up, and it must find
+     * it, otherwise the GUI would be told the raw fd as the dead player's id. A disconnected
+     * player (socket_fd < 0) or an unhatched egg is skipped by the helper. */
+    m_player_respond(c->player, "-", "die", "died");
+
     ret = m_remove_client_from_server(c);
     if (ret == ERROR)
     {
@@ -2104,9 +2171,7 @@ int game_player_die(client *c)
 
     m_game_remove_player_from_tile(c->player);
 
-    if (c->socket_fd >= 0)
-        server_create_response_to_command(c->socket_fd, "-", "die", "died");
-    log_msg(LOG_LEVEL_DEBUG, "Player %d has died\n", c->socket_fd);
+    log_msg(LOG_LEVEL_DEBUG, "Player %d has died\n", c->player->id);
     if (!c->player->to_be_claimed && c->socket_fd >= 0)
     {
         ret = server_remove_client(c->socket_fd);
@@ -2378,6 +2443,7 @@ int game_init(int width, int height, char **teams, int nb_teams)
     parse_set_nb_clients(&nb_clients);
     m_apply_easy_ascension_mode();
     m_winner_team_id = -1;
+    m_next_player_id = 1;
 
     if (nb_teams > nb_clients)
     {
