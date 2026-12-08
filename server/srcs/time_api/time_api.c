@@ -374,3 +374,31 @@ int time_api_process_client_events(time_api *_api, event_buffer *buffer)
     }
     return SUCCESS;
 }
+
+struct timeval *time_api_next_timeout(time_api *_api, uint64_t next_deadline, struct timeval *buf)
+{
+    time_api *api = _api ? _api : m_time;
+    long      target_ms;
+    long      now_ms;
+    long      wait_ms;
+
+    if (!api || !buf)
+        return NULL;
+    if (api->paused_ms > 0 || api->t <= 0 || next_deadline == UINT64_MAX)
+        return NULL;
+    if (next_deadline <= api->current_time_units)
+    {
+        buf->tv_sec  = 0;
+        buf->tv_usec = 0;
+        return buf;
+    }
+
+    target_ms = api->start_time_ms
+              + (long)((next_deadline * 1000ULL + (uint64_t)api->t - 1) / (uint64_t)api->t);
+    now_ms    = get_current_time_ms();
+    wait_ms   = (target_ms > now_ms) ? (target_ms - now_ms) : 0;
+
+    buf->tv_sec  = wait_ms / 1000;
+    buf->tv_usec = (wait_ms % 1000) * 1000;
+    return buf;
+}

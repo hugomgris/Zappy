@@ -55,6 +55,7 @@ int time_api_update_t(time_api *_api, int t);
 
 void time_api_run(time_api *_api);
 void time_api_pause(time_api *_api);
+struct timeval *time_api_next_timeout(time_api *_api, uint64_t next_deadline, struct timeval *buf);
 
 // by hugo
 long get_current_time_ms();
