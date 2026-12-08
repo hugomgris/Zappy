@@ -18,8 +18,22 @@
 #include <ft_malloc.h>
 #include <error_codes.h>
 #include "ssl_table.h"
-#include "ssl_al_workers.h"
 #include "../log/log.h"
+
+/* The TLS handshake and the HTTP upgrade run on the game thread, so a client that connects and
+ * then stalls must not be able to hold it. Every blocking read/write of the handshake gives up
+ * after this long; the timeout is removed once the client is connected. */
+#define HANDSHAKE_IO_TIMEOUT_SEC 1
+
+static void m_set_io_timeout(int fd, int seconds)
+{
+    struct timeval tv;
+
+    tv.tv_sec  = seconds;
+    tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
 
 static SSL_CTX *m_ctx         = NULL;
 static int      m_sock_server = -1;
@@ -48,7 +62,7 @@ static void base64_encode(const unsigned char *input, int len, char *output)
     BIO_free_all(b64);
 }
 
-static void websocket_handshake(SSL *ssl, const char *request)
+static int websocket_handshake(SSL *ssl, const char *request)
 {
     char        sec_websocket_key[256] = {0};
     char        response[512];
@@ -64,10 +78,15 @@ static void websocket_handshake(SSL *ssl, const char *request)
     {
         log_msg(LOG_LEVEL_ERROR,
             "[WS][HANDSHAKE] Missing Sec-WebSocket-Key in HTTP request\n");
-        return;
+        return ERROR;
     }
 
-    sscanf(key_header, "Sec-WebSocket-Key: %255s", sec_websocket_key);
+    if (sscanf(key_header, "Sec-WebSocket-Key: %255s", sec_websocket_key) != 1)
+    {
+        log_msg(LOG_LEVEL_ERROR,
+            "[WS][HANDSHAKE] Empty Sec-WebSocket-Key in HTTP request\n");
+        return ERROR;
+    }
     log_msg(LOG_LEVEL_DEBUG,
         "[WS][HANDSHAKE] Sec-WebSocket-Key='%s'\n", sec_websocket_key);
 
@@ -89,11 +108,14 @@ static void websocket_handshake(SSL *ssl, const char *request)
 
     int write_ret = SSL_write(ssl, response, strlen(response));
     if (write_ret <= 0)
+    {
         log_msg(LOG_LEVEL_ERROR,
             "[WS][HANDSHAKE] SSL_write failed: ret=%d\n", write_ret);
-    else
-        log_msg(LOG_LEVEL_DEBUG,
-            "[WS][HANDSHAKE] HTTP 101 sent (%d bytes)\n", write_ret);
+        return ERROR;
+    }
+    log_msg(LOG_LEVEL_DEBUG,
+        "[WS][HANDSHAKE] HTTP 101 sent (%d bytes)\n", write_ret);
+    return SUCCESS;
 }
 
 /* ------------------------------------------------------------------ */
@@ -484,27 +506,20 @@ static int stop_server(void)
 }
 
 /* ------------------------------------------------------------------ */
-/*  Delegated handshake callback (called from worker thread)           */
+/*  Synchronous WebSocket upgrade (runs on main thread)                */
 /* ------------------------------------------------------------------ */
 
-int ssl_al_lookup_new_clients(void)
-{
-    return ssl_al_worker_dequeue_all();
-}
-
-void on_handshake_done(int fd, SSL *ssl)
+static int m_complete_ws_upgrade(int fd, SSL *ssl)
 {
     char buf[4096] = {0};
     int  ret;
-
-    log_ssl_handshake_done(fd, 0); /* timing tracked in worker */
 
     ret = ssl_table_add(fd, ssl);
     if (ret == ERROR)
     {
         log_msg(LOG_LEVEL_ERROR,
             "[SSL_AL][HANDSHAKE] fd=%d — ssl_table_add failed\n", fd);
-        goto error;
+        return ERROR;
     }
 
     ret = SSL_read(ssl, buf, sizeof(buf) - 1);
@@ -514,28 +529,23 @@ void on_handshake_done(int fd, SSL *ssl)
             "[SSL_AL][HANDSHAKE] fd=%d — SSL_read for HTTP upgrade failed: "
             "ret=%d ssl_err=%d\n",
             fd, ret, SSL_get_error(ssl, ret));
-        goto error;
+        ssl_table_remove(fd);
+        return ERROR;
     }
 
     log_msg(LOG_LEVEL_DEBUG,
         "[SSL_AL][HANDSHAKE] fd=%d — received %d-byte HTTP upgrade request\n",
         fd, ret);
 
-    websocket_handshake(ssl, buf);
-    m_callback_success_SSL_accept(fd);
-    return;
-
-error:
-    log_msg(LOG_LEVEL_WARN,
-        "[SSL_AL][HANDSHAKE] fd=%d — handshake failed, closing\n", fd);
-    if (ssl)
+    if (websocket_handshake(ssl, buf) == ERROR)
     {
-        SSL_shutdown(ssl);
-        SSL_free(ssl);
         ssl_table_remove(fd);
+        return ERROR;
     }
-    if (fd != -1)
-        close(fd);
+
+    if (m_callback_success_SSL_accept)
+        m_callback_success_SSL_accept(fd);
+    return SUCCESS;
 }
 
 /* ------------------------------------------------------------------ */
@@ -582,10 +592,9 @@ int init_ssl_al(char *cert, char *key, int port, callback_success_SSL_accept cb)
     }
 
     m_callback_success_SSL_accept = cb;
-    init_handshake_pool(on_handshake_done);
 
     log_msg(LOG_LEVEL_BOOT,
-        "[SSL_AL] Initialised — handshake pool running\n");
+        "[SSL_AL] Initialised (single-threaded)\n");
     return server_sock;
 }
 
@@ -622,6 +631,9 @@ int ws_close(int fd)
 int ssl_al_accept_client(void)
 {
     struct sockaddr_in client_addr;
+    struct timeval     start_tv;
+    struct timeval     end_tv;
+    long               elapsed_us;
     SSL               *ssl    = NULL;
     socklen_t          len    = sizeof(client_addr);
     int                client = -1;
@@ -637,6 +649,9 @@ int ssl_al_accept_client(void)
     inet_ntop(AF_INET, &client_addr.sin_addr, ip_str, sizeof(ip_str));
     log_net_connect(client, ip_str);
     log_ssl_handshake_start(client);
+    gettimeofday(&start_tv, NULL);
+
+    m_set_io_timeout(client, HANDSHAKE_IO_TIMEOUT_SEC);
 
     ssl = SSL_new(m_ctx);
     if (!ssl)
@@ -646,7 +661,32 @@ int ssl_al_accept_client(void)
         goto error;
     }
 
-    ssl_al_worker_queue(client, ssl);
+    if (SSL_set_fd(ssl, client) == 0)
+    {
+        log_ssl_handshake_fail(client, "SSL_set_fd failed");
+        goto error;
+    }
+
+    if (SSL_accept(ssl) <= 0)
+    {
+        log_ssl_handshake_fail(client, "SSL_accept failed");
+        goto error;
+    }
+
+    gettimeofday(&end_tv, NULL);
+    elapsed_us = (end_tv.tv_sec  - start_tv.tv_sec)  * 1000000L
+               + (end_tv.tv_usec - start_tv.tv_usec);
+    log_ssl_handshake_done(client, elapsed_us);
+
+    if (m_complete_ws_upgrade(client, ssl) == ERROR)
+    {
+        log_msg(LOG_LEVEL_WARN,
+            "[SSL_AL][HANDSHAKE] fd=%d — WebSocket upgrade failed, closing\n", client);
+        SSL_shutdown(ssl);
+        goto error;
+    }
+
+    m_set_io_timeout(client, 0);   /* connected: back to normal blocking behaviour */
     return client;
 
 error:
