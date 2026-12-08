@@ -682,8 +682,6 @@ int server_select(void)
     int            fd;
     struct timeval timeout;
 
-    ssl_al_lookup_new_clients();
-
     memcpy(&read_fds, &m_read_fds, sizeof(m_read_fds));
 
     timeout.tv_sec  = 0;

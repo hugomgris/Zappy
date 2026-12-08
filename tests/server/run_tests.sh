@@ -143,7 +143,14 @@ assert_alive
 stop_server
 echo "PASS"
 
-echo "=== 6. Command burst chaining (burst_test.py; expected failure until S5) ==="
+echo "=== 6. Stalled handshakes must not freeze the server (stall_test.py) ==="
+start_server
+ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/stall_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
+echo "=== 7. Command burst chaining (burst_test.py; expected failure until S5) ==="
 start_server
 set +e
 ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/burst_test.py" 100 5
