@@ -2195,6 +2195,44 @@ int game_player_die(client *c)
     return SUCCESS;
 }
 
+uint64_t game_next_deadline(void)
+{
+    uint64_t next = UINT64_MAX;
+    int      i;
+    client  *c;
+    t_egg   *egg;
+
+    for (i = 0; i < m_server.client_count; i++)
+    {
+        c = m_server.clients[i];
+        if (!c)
+            continue;
+        if (c->player && c->player->die_time < next)
+            next = c->player->die_time;
+        if (c->event_buffer.count > 0)
+        {
+            uint64_t ev_time = c->event_buffer.events[c->event_buffer.head].exec_time;
+            if (ev_time < next)
+                next = ev_time;
+        }
+    }
+
+    if (m_server.event_buffer.count > 0)
+    {
+        uint64_t srv_time = m_server.event_buffer.events[m_server.event_buffer.head].exec_time;
+        if (srv_time < next)
+            next = srv_time;
+    }
+
+    for (egg = m_eggs; egg; egg = FT_LIST_GET_NEXT(&m_eggs, egg))
+    {
+        if (egg->event.exec_time < next)
+            next = egg->event.exec_time;
+    }
+
+    return next;
+}
+
 int game_play()
 {
         int i;

@@ -1,6 +1,8 @@
 #include <stdio.h>
 #include <cJSON.h>
 #include <sys/select.h>
+#include <signal.h>
+#include <time.h>
 #include <ft_malloc.h>
 #include <error_codes.h>
 #include <errno.h>
@@ -8,6 +10,7 @@
 #include "ssl_table.h"
 #include "ssl_al.h"
 #include "../game/game.h"
+#include "../time_api/time_api.h"
 #include "../log/log.h"
 
 /* ------------------------------------------------------------------ */
@@ -680,14 +683,39 @@ int server_select(void)
     fd_set         read_fds;
     int            ret;
     int            fd;
-    struct timeval timeout;
+    struct timeval  timeout_buf;
+    struct timeval *timeout;
+    struct timespec ts;
+    sigset_t        blocked;
+    sigset_t        previous;
 
     memcpy(&read_fds, &m_read_fds, sizeof(m_read_fds));
 
-    timeout.tv_sec  = 0;
-    timeout.tv_usec = 1000; /* 1 ms */
+    /* The wait can now be unbounded (paused, or nothing due), so a signal that arrives between
+     * "work out how long to sleep" and "sleep" must not be lost: SIGUSR1 (start/pause) or SIGINT
+     * would then be ignored until some socket activity. Keep them blocked while the timeout is
+     * computed; pselect() unblocks them atomically only once it is inside the wait. */
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGUSR1);
+    sigaddset(&blocked, SIGINT);
+    sigaddset(&blocked, SIGTERM);
+    sigprocmask(SIG_BLOCK, &blocked, &previous);
 
-    ret = select(m_max_fd + 1, &read_fds, NULL, NULL, &timeout);
+    timeout = time_api_next_timeout(NULL, game_next_deadline(), &timeout_buf);
+    if (timeout)
+    {
+        ts.tv_sec  = timeout->tv_sec;
+        ts.tv_nsec = timeout->tv_usec * 1000L;
+    }
+
+    ret = pselect(m_max_fd + 1, &read_fds, NULL, NULL, timeout ? &ts : NULL, &previous);
+    sigprocmask(SIG_SETMASK, &previous, NULL);
+
+    /* select() may have slept for a long time. Bring the game clock up to date NOW, before any
+     * message is handled: commands are scheduled as "current time units + delay", and with a stale
+     * clock they would be due too early (a command sent after an idle spell ran immediately). */
+    time_api_update(NULL);
+
     if (ret < 0)
     {
         if (errno == EINTR) return 0;
