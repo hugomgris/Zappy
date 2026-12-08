@@ -71,9 +71,12 @@ typedef struct
     int delay;
 } command;
 
+typedef struct client_s client;
+
 typedef struct player_s
 {
-    int id; /* Sockfd */
+    int id; /* Unique monotonic player id (1, 2, ...), decoupled from socket_fd */
+    client *client; /* Owning connection (NULL or socket_fd < 0 when disconnected) */
     int team_id;
     int level;
     int leader_level;
@@ -103,9 +106,9 @@ typedef struct
     int max_players;
     int current_players;
     int p2c_pending; /* num of players waiting to be claimed */
-    int* p2c; /* index of the player_to_claim in 'server.clients' */
+    int* p2c; /* player ids (player.id) of the hatched eggs waiting to be claimed */
     int p2c_size; /* size of player_to_claim array */
-    int* players; /* index of the player in 'server.clients' */
+    int* players; /* player ids (player.id) of the connected members of the team */
 
     /*
      * leader_flags: one bit per level (bit 0 = level 1, bit 7 = level 8).
@@ -132,13 +135,13 @@ typedef struct
     int tail;
 } event_buffer;
 
-typedef struct
+struct client_s
 {
     int socket_fd;
     player* player;
     event_buffer event_buffer;
     int is_leader;
-} client;
+};
 
 typedef struct
 {

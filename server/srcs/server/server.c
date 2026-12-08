@@ -171,7 +171,11 @@ void m_server_notify_observers(int fd, cJSON *notification)
     if (!observers)
         return;
 
-    cJSON_AddNumberToObject(notification, "player_id", fd);
+    /* Player ids and socket fds are different number spaces now: never print an fd as a
+     * player id. Messages that do not belong to a player (observer login, errors) carry none. */
+    int player_id = game_get_player_id_from_fd(fd);
+    if (player_id >= 0)
+        cJSON_AddNumberToObject(notification, "player_id", player_id);
     msg = cJSON_PrintUnformatted(notification);
     if (!msg)
         return;

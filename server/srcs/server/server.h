@@ -16,4 +16,6 @@ int server_remove_client(int fd);
 // Hugo <3
 void server_notify_observers_broadcast(cJSON *notification);
 
+int server_create_response_msg(int fd, char *cmd, char *arg, char *status);
+
 #endif /* SERVER_H */
