@@ -150,7 +150,14 @@ assert_alive
 stop_server
 echo "PASS"
 
-echo "=== 7. Command burst chaining (burst_test.py; expected failure until S5) ==="
+echo "=== 7. Idle server: no active wait, no early commands (idle_test.py) ==="
+start_server
+ZAPPY_SERVER_PID="$SRV_PID" ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/idle_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
+echo "=== 8. Command burst chaining (burst_test.py; expected failure until S5) ==="
 start_server
 set +e
 ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/burst_test.py" 100 5
