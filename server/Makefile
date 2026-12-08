@@ -103,7 +103,8 @@ $(OBJ_DIR)/unit/%: $(UNIT_DIR)/%.c $(UNITY_SRC) $(SRV_SRCS)
 	@mkdir -p $(@D)
 	$(CC) $(UNIT_CFLAGS) $< $(UNITY_SRC) inc/ft_malloc.c inc/ft_list.c $(CJSON_SRC) -o $@ $(UNIT_LDFLAGS)
 
-test-unit: $(UNIT_BINS)
+# the handshake unit tests need a certificate; certs/ is not in git, so make one if it is missing
+test-unit: create_cert $(UNIT_BINS)
 	@for bin in $(UNIT_BINS); do \
 		echo "=== Running $$bin ==="; \
 		./$$bin || exit 1; \
