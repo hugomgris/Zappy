@@ -34,7 +34,6 @@
     int init_ssl_al(char* cert, char* key, int port, callback_success_SSL_accept cb);
     int cleanup_ssl_al();
     void set_server_socket(int sock);
-    int ssl_al_lookup_new_clients();
 
     int ssl_al_accept_client(void);
     int ws_close(int fd);
@@ -54,7 +53,6 @@
 
     #define cleanup_ssl_al() NULL
     #define set_server_socket(sock) NULL
-    #define ssl_al_lookup_new_clients() NULL
 
     static inline int init_ssl_al(char* cert, char* key, int port, void* cb)
     {
