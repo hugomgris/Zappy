@@ -2,8 +2,10 @@
 #define GAME_H
 
 #include "game_structs.h"
+#include <stdint.h>
 
 int game_play();
+uint64_t game_next_deadline(void);
 int game_init(int width, int height, char **teams, int nb_teams);
 void game_clean();
 int game_register_player(int fd, char *team_name);
