@@ -84,10 +84,10 @@ jobs:
           sudo apt-get install -y build-essential libssl-dev python3
 
       - name: Run unit tests
-        run: make test-unit
+        run: make test-unit OPENSSL_DIR=/usr
 
       - name: Run unit tests under ASan + UBSan
-        run: make test-unit-sanitize
+        run: make test-unit-sanitize OPENSSL_DIR=/usr
 
       - name: Build server (-Wall -Wextra -Werror)
         run: make re OPENSSL_DIR=/usr

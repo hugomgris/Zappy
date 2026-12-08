@@ -3,7 +3,7 @@ NAME = zappy
 #########
 RM = rm -rf
 CC = cc
-# CFLAGS		= -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  -lpthread #-DDEBUG
+# CFLAGS		= -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  #-DDEBUG
 # CFLAGS		= -Werror -Wextra -Wall -g -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc  -DUSE_SSL #-DDEBUG
 CFLAGS			= -std=gnu17 $(WARN_FLAGS) -g -O0 $(SSL_INC) -I$(CJSON_DIR) -Iinc -DUSE_SSL
 # CFLAGS		= -Werror -Wextra -Wall -g -fsanitize=thread -O3 -I$(OPENSSL_BUILD_DIR)/include -I$(THIRD_PARTY_PATH)/cJSON -Iinc -DUSE_SSL #-DDEBUG
@@ -13,7 +13,7 @@ SANITIZE_CFLAGS = -std=gnu17 $(WARN_FLAGS) -g -O1 -fno-omit-frame-pointer -fsani
 #########
 
 #########
-FILES = main parse_arg ssl_al ssl_table server ft_list ft_malloc game time_api config_file ssl_al_workers log
+FILES = main parse_arg ssl_al ssl_table server ft_list ft_malloc game time_api config_file log
 
 SRC = $(addsuffix .c, $(FILES))
 
@@ -54,7 +54,7 @@ all: .gitignore create_cert check_openssl
 	$(MAKE) $(NAME) CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
 
 $(NAME): $(OBJ) $(CJSON_LIB) Makefile
-	$(CC) $(CFLAGS) $(OBJ) $(CJSON_LIB) -o $(NAME) $(LDFLAGS) -ldl -lpthread
+	$(CC) $(CFLAGS) $(OBJ) $(CJSON_LIB) -o $(NAME) $(LDFLAGS) -ldl
 	@echo "EVERYTHING DONE  "
 #	@./.add_path.sh
 
@@ -90,8 +90,8 @@ UNIT_DIR        := ../tests/unit
 UNITY_SRC       := $(UNIT_DIR)/vendor/unity.c
 UNIT_TESTS      := $(wildcard $(UNIT_DIR)/test_*.c)
 UNIT_BINS       := $(patsubst $(UNIT_DIR)/%.c,$(OBJ_DIR)/unit/%,$(UNIT_TESTS))
-UNIT_CFLAGS     = -std=gnu17 -DUNITY_INCLUDE_DOUBLE $(WARN_FLAGS) -g -O0 -I$(UNIT_DIR)/vendor -I$(CJSON_DIR) -Iinc -Isrcs/parse_arg -Isrcs/server -Isrcs/game -Isrcs/time_api -Isrcs/log
-UNIT_LDFLAGS    = -lm
+UNIT_CFLAGS     = -std=gnu17 -DUNITY_INCLUDE_DOUBLE $(WARN_FLAGS) -g -O0 $(SSL_INC) -DUSE_SSL -I$(UNIT_DIR)/vendor -I$(CJSON_DIR) -Iinc -Isrcs/parse_arg -Isrcs/server -Isrcs/game -Isrcs/time_api -Isrcs/log
+UNIT_LDFLAGS    = $(SSL_LIB) -lm
 UNIT_SAN_FLAGS  = -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined
 
 # The unit tests #include the server .c files they test, so make cannot see that dependency
