@@ -76,6 +76,7 @@ int  ws_close(int fd) { g_ws_closed_fds[g_ws_closed_count++] = fd; return 0; }
 int  cleanup_ssl_al(void) { g_cleanup_ssl_al_calls++; return 0; }
 void ssl_table_free(void) {}
 
+#include "../../server/srcs/server/conn.c"
 #include "../../server/srcs/server/server.c"
 
 void setUp(void)
@@ -95,6 +96,8 @@ void test_cleanup_server_skips_listening_socket_and_removes_only_clients(void)
 {
     TEST_ASSERT_EQUAL_INT(SUCCESS, init_server(4242, "c.pem", "k.pem"));
     /* m_sock_server is fd 5; simulate two connected clients on fds 8 and 11 */
+    conn_register(8, CONN_KIND_WSS);
+    conn_register(11, CONN_KIND_WSS);
     FD_SET(8, &m_read_fds);
     FD_SET(11, &m_read_fds);
     m_max_fd = 11;
