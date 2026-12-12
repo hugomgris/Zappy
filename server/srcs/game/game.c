@@ -787,7 +787,7 @@ int m_command_voir(void* _p, void* _arg)
     (void)_arg;
 
     p = (player*)_p;
-    log_msg(LOG_LEVEL_INFO, "Executing voir for player %d  at level %d at (%d,%d) with orientation (%d)\n", 
+    log_msg(LOG_LEVEL_INFO, "Executing voir for player %d at level %d at (%d,%d) with orientation (%d)\n", 
         p->id, p->level, p->pos.x, p->pos.y, p->dir);
 
     lvl = p->level;
@@ -880,7 +880,7 @@ static int m_command_inventaire(void* _p, void* _arg)
     (void)_arg;
 
     p = (player*)_p;
-    log_msg(LOG_LEVEL_INFO, "Executing inventaire for player %d  at level %d\n", p->id, p->level);
+    log_msg(LOG_LEVEL_INFO, "Executing inventaire for player %d at level %d\n", p->id, p->level);
 
     root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "type", "response");
@@ -1432,8 +1432,9 @@ static int m_command_real_incantation(void* _p, void* _arg)
         if (p2->level == initial_level)
         {
             p2->level++;
-            p2->is_leader = 0; 
-            // server_create_response_to_command(p2->id, "incantation", NULL, "Level up!");
+            p2->is_leader = 0;
+            log_msg(LOG_LEVEL_INFO, "player %d in team %d leveled up and is now level=%d\n",
+                p2->id, p2->team_id, p2->level);
             m_player_send_msg(p2, "event", NULL, "level_up");
         }
         p2 = p2->next_on_tile;
@@ -1462,6 +1463,8 @@ static int m_command_incantation(void* _p, void* _arg)
             return m_player_respond(p, "incantation", NULL, "ko");
 
         p->level++;
+        log_msg(LOG_LEVEL_INFO, "player %d in team %d leveled up and is now level=%d\n",
+            p->id, p->team_id, p->level);
         m_player_send_msg(p, "event", NULL, "level_up");
         return m_player_respond(p, "incantation", NULL, "ok");
     }
@@ -1764,7 +1767,7 @@ static int m_command_avance(void* _p, void* _arg)
     arg = (char*)_arg;
     
     // ADD THIS DEBUG
-    log_msg(LOG_LEVEL_INFO, "Executing avance for player %d  at level %d at (%d,%d) facing %d\n", 
+    log_msg(LOG_LEVEL_INFO, "Executing avance for player %d at level %d at (%d,%d) facing %d\n", 
             p->id, p->level, p->pos.x, p->pos.y, p->dir);
     
     new_x = p->pos.x;

@@ -9,6 +9,7 @@
 #include <ft_list.h>
 #include "ssl_table.h"
 #include "ssl_al.h"
+#include "conn.h"
 #include "../game/game.h"
 #include "../time_api/time_api.h"
 #include "../log/log.h"
@@ -31,7 +32,7 @@
         log_net_disconnect((fd), "server-initiated remove");               \
         game_remove_observer(fd);                                           \
         game_kill_player(fd);                                               \
-        close(fd);                                                          \
+        conn_close(fd);                                                     \
     } while (0)
 
 /* ------------------------------------------------------------------ */
@@ -141,7 +142,7 @@ int server_send_json(int fd, void *resp)
     char  *out  = cJSON_PrintUnformatted(json);
 
     log_net_send(fd, out);
-    send(fd, out, strlen(out), 0);
+    conn_send(fd, out, strlen(out));
     free(out);
     return SUCCESS;
 }
@@ -149,7 +150,7 @@ int server_send_json(int fd, void *resp)
 int server_send(int fd, char *msg)
 {
     log_net_send(fd, msg);
-    if (send(fd, msg, strlen(msg), 0) == -1)
+    if (conn_send(fd, msg, strlen(msg)) == -1)
     {
         log_msg(LOG_LEVEL_ERROR,
             "[SERVER] send() failed for fd=%d: %s\n", fd, strerror(errno));
@@ -187,7 +188,7 @@ void m_server_notify_observers(int fd, cJSON *notification)
     {
         o = observers[i];
         if (!o) continue;
-        send(o->socket_fd, msg, strlen(msg), 0);
+        conn_send(o->socket_fd, msg, strlen(msg));
         log_msg(LOG_LEVEL_TRACE,
             "[SERVER][OBS_NOTIFY] observer_fd=%d player_fd=%d\n",
             o->socket_fd, fd);
@@ -214,7 +215,7 @@ void server_notify_observers_broadcast(cJSON *notification)
     {
         o = observers[i];
         if (!o) continue;
-        send(o->socket_fd, msg, strlen(msg), 0);
+        conn_send(o->socket_fd, msg, strlen(msg));
     }
     free(msg);
 }
@@ -239,7 +240,7 @@ int server_create_response_msg(int fd, char *cmd, char *arg, char *status)
     if (!json) { cJSON_Delete(response); return ERROR; }
 
     log_net_send(fd, json);
-    send(fd, json, strlen(json), 0);
+    conn_send(fd, json, strlen(json));
 
     cJSON_Delete(response);
     free(json);
@@ -264,7 +265,7 @@ int server_create_response_to_command(int fd, char *cmd, char *arg, char *status
 
     log_cmd_executed(fd, cmd, status);
     log_net_send(fd, json);
-    send(fd, json, strlen(json), 0);
+    conn_send(fd, json, strlen(json));
 
     m_server_notify_observers(fd, response);
 
@@ -289,7 +290,7 @@ static int m_create_json_response(int fd, char *type, char *msg, char *args)
     if (!json) { cJSON_Delete(response); return ERROR; }
 
     log_net_send(fd, json);
-    send(fd, json, strlen(json), 0);
+    conn_send(fd, json, strlen(json));
 
     m_server_notify_observers(fd, response);
 
@@ -309,6 +310,12 @@ int cb_on_accept_success(int fd)
     log_msg(LOG_LEVEL_INFO,
         "[SERVER][ACCEPT] New connection accepted: fd=%d\n", fd);
 
+#ifdef USE_SSL
+    conn_register(fd, CONN_KIND_WSS);
+#else
+    conn_register(fd, CONN_KIND_PLAIN);
+#endif
+
     FD_SET(fd, &m_read_fds);
     if (fd > m_max_fd)
         m_max_fd = fd;
@@ -327,8 +334,12 @@ static int m_handle_new_client(int fd)
 {
     int new_client;
 
+#ifdef USE_SSL
     (void)fd; /* with USE_SSL the SSL layer accepts on its own listening socket */
+    new_client = ssl_al_accept_client();
+#else
     new_client = accept(fd, NULL, NULL);
+#endif
     if (new_client == ERROR)
     {
         log_msg(LOG_LEVEL_ERROR,
@@ -474,7 +485,7 @@ static int m_handle_login_client(int fd, cJSON *root)
     if (!json) { cJSON_Delete(response); return ERROR; }
 
     log_net_send(fd, json);
-    send(fd, json, strlen(json), 0);
+    conn_send(fd, json, strlen(json));
 
     free(json);
     cJSON_Delete(response);
@@ -594,7 +605,7 @@ static int m_handle_client_event(int fd)
     int  bytes;
     int  ret;
 
-    bytes = recv(fd, buffer, sizeof(buffer) - 1, 0);
+    bytes = conn_recv(fd, buffer, sizeof(buffer) - 1);
     if (bytes <= 0)
     {
         if (bytes == -2)
@@ -771,6 +782,7 @@ int init_server(int port, char *cert, char *key)
 
     set_server_socket(m_sock_server);
     m_max_fd = m_sock_server;
+    conn_reset();
     FD_ZERO(&m_read_fds);
     FD_SET(m_sock_server, &m_read_fds);
 
@@ -793,6 +805,7 @@ void cleanup_server(void)
         FD_CLR(m_sock_server, &m_read_fds);
     cleanup_ssl_al();
     m_sock_server = -1;
+    conn_reset();
     ssl_table_free();
     log_msg(LOG_LEVEL_INFO, "[SERVER] Cleaned up\n");
 }
