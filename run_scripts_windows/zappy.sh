@@ -24,6 +24,7 @@ zappy.sh <command>
   build                     build server (gnu17 workaround) + client
   down                      kill server + clients
   status                    processes + port
+  count-wins                count amount of client logs with level 8 at exit
   logs                      list newest logs;  logs tail [N] = last N lines of newest server log
   logs open                 open the logs folder in Explorer
   clean-logs                run_scripts/clean_logs.sh
@@ -62,6 +63,7 @@ case "$cmd" in
   gui)    gui "$@" ;;
   status) w bash -c "pgrep -a zappy; echo clients: \$(pgrep -xc client); ss -ltn | grep ':$PORT ' || echo 'port $PORT free'" ;;
   clean-logs) w ./run_scripts/clean_logs.sh ;;
+  count-wins) w bash -c 'if ls logs/*[SERVER]* 1> /dev/null 2>&1; then echo "winner client logs:" && cat logs/*[SERVER]* | grep "is now level=8"; else echo "No server log found. Have you ran a game?"; fi' ;;
   sync)   w git pull "/mnt/c${WIN_ROOT#/c}" "$(git -C "$WIN_ROOT" branch --show-current)" ;;
   logs)
     case "$1" in
