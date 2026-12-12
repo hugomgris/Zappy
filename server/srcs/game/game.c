@@ -1188,8 +1188,8 @@ int compute_broadcast_direction(int listener_x, int listener_y, int listener_dir
     }
 
     // dxp = local right, dyp = local forward
-    // atan2(right, forward) gives clockwise angle from forward
-    phi = atan2((double)dxp, (double)dyp);
+    // atan2(-right, forward) gives counter-clockwise angle from forward (Subject II.7)
+    phi = atan2((double)(-dxp), (double)dyp);
     if (phi < 0) phi += 2 * M_PI;
     K = (int)floor((phi + M_PI / 8.0) / (M_PI / 4.0)) + 1;
     if (K > 8) K = 1;
