@@ -154,11 +154,110 @@ static client_message_type m_get_message_type(const char *str)
 /*  Send helpers                                                       */
 /* ------------------------------------------------------------------ */
 
+static int m_send_plain_line(int fd, const char *line)
+{
+    log_net_send(fd, line);
+    if (conn_send(fd, line, strlen(line)) == -1)
+        return ERROR;
+    return SUCCESS;
+}
+
+static int m_send_plain_json_response(int fd, cJSON *json)
+{
+    cJSON *cmd_item = cJSON_GetObjectItem(json, "cmd");
+    const char *cmd = (cmd_item && cJSON_IsString(cmd_item)) ? cmd_item->valuestring : "";
+
+    if (strcmp(cmd, "inventaire") == 0)
+    {
+        cJSON *inv = cJSON_GetObjectItem(json, "inventaire");
+        char   buf[256];
+        int    n;
+        static const char *keys[7] = {
+            "nourriture", "linemate", "deraumere",
+            "sibur", "mendiane", "phiras", "thystame"
+        };
+        int vals[7] = {0, 0, 0, 0, 0, 0, 0};
+
+        if (inv && cJSON_IsObject(inv))
+        {
+            for (int i = 0; i < 7; i++)
+            {
+                cJSON *v = cJSON_GetObjectItem(inv, keys[i]);
+                if (v && cJSON_IsNumber(v))
+                    vals[i] = v->valueint;
+            }
+        }
+        n = snprintf(buf, sizeof(buf),
+            "{nourriture %d, linemate %d, deraumere %d, sibur %d, mendiane %d, phiras %d, thystame %d}\n",
+            vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6]);
+        if (n < 0 || (size_t)n >= sizeof(buf))
+            return ERROR;
+        return m_send_plain_line(fd, buf);
+    }
+
+    if (strcmp(cmd, "voir") == 0)
+    {
+        cJSON *vision = cJSON_GetObjectItem(json, "vision");
+        size_t cap = 4096;
+        size_t len = 0;
+        char  *buf = malloc(cap);
+
+        if (!buf)
+            return ERROR;
+        buf[len++] = '{';
+
+        if (vision && cJSON_IsArray(vision))
+        {
+            int n_tiles = cJSON_GetArraySize(vision);
+            for (int i = 0; i < n_tiles; i++)
+            {
+                cJSON *tile = cJSON_GetArrayItem(vision, i);
+                if (i > 0)
+                {
+                    if (len + 3 >= cap) { cap *= 2; buf = realloc(buf, cap); }
+                    buf[len++] = ',';
+                    buf[len++] = ' ';
+                }
+                if (tile && cJSON_IsArray(tile))
+                {
+                    int n_items = cJSON_GetArraySize(tile);
+                    for (int j = 0; j < n_items; j++)
+                    {
+                        cJSON *it = cJSON_GetArrayItem(tile, j);
+                        if (!it || !cJSON_IsString(it))
+                            continue;
+                        size_t ilen = strlen(it->valuestring);
+                        while (len + ilen + 4 >= cap) { cap *= 2; buf = realloc(buf, cap); }
+                        if (j > 0)
+                            buf[len++] = ' ';
+                        memcpy(buf + len, it->valuestring, ilen);
+                        len += ilen;
+                    }
+                }
+            }
+        }
+        if (len + 3 >= cap) { cap += 4; buf = realloc(buf, cap); }
+        buf[len++] = '}';
+        buf[len++] = '\n';
+        buf[len] = '\0';
+
+        int ret = m_send_plain_line(fd, buf);
+        free(buf);
+        return ret;
+    }
+
+    return m_send_plain_line(fd, "ko\n");
+}
+
 int server_send_json(int fd, void *resp)
 {
     cJSON *json = (cJSON *)resp;
-    char  *out  = cJSON_PrintUnformatted(json);
+    char  *out;
 
+    if (conn_get_kind(fd) == CONN_KIND_PLAIN)
+        return m_send_plain_json_response(fd, json);
+
+    out = cJSON_PrintUnformatted(json);
     log_net_send(fd, out);
     conn_send(fd, out, strlen(out));
     free(out);
@@ -247,6 +346,39 @@ int server_create_response_msg(int fd, char *cmd, char *arg, char *status)
     cJSON *response;
     char  *json;
 
+    if (conn_get_kind(fd) == CONN_KIND_PLAIN)
+    {
+        if (cmd && strcmp(cmd, "message") == 0)
+        {
+            const char *k_str = status ? status : "0";
+            const char *text  = arg ? arg : "";
+            size_t      need  = strlen("message ") + strlen(k_str) + 1 + strlen(text) + 2;
+            char       *line  = malloc(need);
+            if (!line)
+                return ERROR;
+            snprintf(line, need, "message %s,%s\n", k_str, text);
+            int ret = m_send_plain_line(fd, line);
+            free(line);
+            return ret;
+        }
+        if (cmd && strcmp(cmd, "event") == 0 && status)
+        {
+            if (strcmp(status, "incantation_start") == 0)
+                return m_send_plain_line(fd, "elevation en cours\n");
+            if (strcmp(status, "level_up") == 0)
+            {
+                client *c = NULL;
+                int     lvl = 1;
+                char    buf[64];
+                if (m_game_get_client_from_fd(fd, &c) == SUCCESS && c && c->player)
+                    lvl = c->player->level;
+                snprintf(buf, sizeof(buf), "niveau actuel : %d\n", lvl);
+                return m_send_plain_line(fd, buf);
+            }
+        }
+        return SUCCESS;
+    }
+
     response = cJSON_CreateObject();
     if (!response) return ERROR;
 
@@ -282,8 +414,45 @@ int server_create_response_to_command(int fd, char *cmd, char *arg, char *status
     if (!json) { cJSON_Delete(response); return ERROR; }
 
     log_cmd_executed(fd, cmd, status);
-    log_net_send(fd, json);
-    conn_send(fd, json, strlen(json));
+    if (conn_get_kind(fd) == CONN_KIND_PLAIN)
+    {
+        char buf[128];
+        if (cmd && strcmp(cmd, "connect_nbr") == 0 && arg)
+        {
+            snprintf(buf, sizeof(buf), "%s\n", arg);
+            m_send_plain_line(fd, buf);
+        }
+        else if (cmd && strcmp(cmd, "deplacement") == 0 && status)
+        {
+            snprintf(buf, sizeof(buf), "deplacement: %s\n", status);
+            m_send_plain_line(fd, buf);
+        }
+        else if (cmd && strcmp(cmd, "-") == 0 && arg && strcmp(arg, "die") == 0)
+        {
+            m_send_plain_line(fd, "mort\n");
+        }
+        else if (cmd && strcmp(cmd, "incantation") == 0)
+        {
+            if (status && strcmp(status, "in_progress") == 0)
+                m_send_plain_line(fd, "elevation en cours\n");
+            else if (!status || strcmp(status, "ok") != 0)
+                m_send_plain_line(fd, "ko\n");
+        }
+        else if (status)
+        {
+            snprintf(buf, sizeof(buf), "%s\n", status);
+            m_send_plain_line(fd, buf);
+        }
+        else
+        {
+            m_send_plain_line(fd, "ko\n");
+        }
+    }
+    else
+    {
+        log_net_send(fd, json);
+        conn_send(fd, json, strlen(json));
+    }
 
     m_server_notify_observers(fd, response);
 
@@ -778,8 +947,22 @@ static int m_handle_plain_line(int fd, char *line)
         return SUCCESS;
     }
 
-    /* S5f will dispatch plain-text player commands here. */
-    log_msg(LOG_LEVEL_DEBUG, "[SERVER][PLAIN] fd=%d line='%s' (commands wired in S5f)\n", fd, line);
+    char *space = strchr(line, ' ');
+    char *cmd = line;
+    char *arg = NULL;
+
+    if (space)
+    {
+        *space = '\0';
+        arg = space + 1;
+    }
+    if (!cmd || *cmd == '\0')
+    {
+        m_send_plain_line(fd, "ko\n");
+        return SUCCESS;
+    }
+    log_cmd_received(fd, cmd, arg);
+    game_execute_command(fd, cmd, arg);
     return SUCCESS;
 }
 
