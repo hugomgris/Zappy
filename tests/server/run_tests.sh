@@ -176,4 +176,11 @@ assert_alive
 stop_server
 echo "PASS"
 
+echo "=== 11. S5f Plain-text AI commands (plain_commands_test.py) ==="
+start_server
+ZAPPY_PLAIN_PORT="$PLAIN_PORT" python3 "$SCRIPT_DIR/plain_commands_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="
