@@ -135,6 +135,13 @@ void parse_override_nb_clients(int nb_clients)
     m_config_content->NUMBER_OF_CLIENTS = nb_clients;
 }
 
+void parse_override_time_unit(int time_unit)
+{
+    if (!m_config_content || time_unit <= 0)
+        return;
+    m_config_content->TIME_UNIT = time_unit;
+}
+
 void parse_set_commands_delay(command cmd[MAX_COMMANDS])
 {
     if (!m_config_content)
