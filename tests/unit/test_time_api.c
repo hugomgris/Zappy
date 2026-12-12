@@ -142,8 +142,12 @@ void test_client_event_buffer_fifo_and_capacity(void)
     TEST_ASSERT_EQUAL_INT(1, g_call_count);
     TEST_ASSERT_EQUAL_INT(10, g_call_order[0]);
 
-    /* At t=10 units, second event fires */
-    api->current_time_units = 10;
+    /* Second event has delay=10 chained after t=5 -> due at t=15, not t=14 */
+    api->current_time_units = 14;
+    time_api_process_client_events(api, &buf);
+    TEST_ASSERT_EQUAL_INT(1, g_call_count);
+
+    api->current_time_units = 15;
     time_api_process_client_events(api, &buf);
     TEST_ASSERT_EQUAL_INT(2, g_call_count);
     TEST_ASSERT_EQUAL_INT(20, g_call_order[1]);
