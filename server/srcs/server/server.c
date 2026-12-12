@@ -10,6 +10,10 @@
 #include "ssl_table.h"
 #include "ssl_al.h"
 #include "conn.h"
+#include "line_buf.h"
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <unistd.h>
 #include "../game/game.h"
 #include "../time_api/time_api.h"
 #include "../log/log.h"
@@ -32,6 +36,10 @@
         log_net_disconnect((fd), "server-initiated remove");               \
         game_remove_observer(fd);                                           \
         game_kill_player(fd);                                               \
+        if ((fd) >= 0 && (fd) < FD_SETSIZE) {                               \
+            m_plain_states[(fd)] = PLAIN_STATE_NONE;                        \
+            line_buf_init(&m_plain_bufs[(fd)]);                             \
+        }                                                                   \
         conn_close(fd);                                                     \
     } while (0)
 
@@ -111,10 +119,20 @@ static login_handler m_login_handlers[MAX_LOGIN_ROLES] =
 /*  State                                                              */
 /* ------------------------------------------------------------------ */
 
+typedef enum
+{
+    PLAIN_STATE_NONE = 0,
+    PLAIN_STATE_AWAIT_TEAM,
+    PLAIN_STATE_PLAYER
+} plain_state_t;
+
 static int          m_sock_server = -1;
+static int          m_sock_plain  = -1;
 static int          m_max_fd      = -1;
 static fd_set       m_read_fds;
 static client_list_t *m_clients   = NULL;
+static line_buf_t    m_plain_bufs[FD_SETSIZE];
+static plain_state_t m_plain_states[FD_SETSIZE];
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -651,6 +669,173 @@ static int m_handle_client_event(int fd)
 }
 
 /* ------------------------------------------------------------------ */
+/*  Plain-text listener and handshake (S5e)                            */
+/* ------------------------------------------------------------------ */
+
+static int m_init_plain_listener(int port)
+{
+    struct sockaddr_in addr;
+    int                sockfd;
+    int                opt = 1;
+
+    sockfd = socket(AF_INET, SOCK_STREAM, 0);
+    if (sockfd == -1)
+    {
+        log_msg(LOG_LEVEL_ERROR, "[SERVER][PLAIN] socket() failed: %s\n", strerror(errno));
+        return ERROR;
+    }
+
+    if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) == -1)
+    {
+        log_msg(LOG_LEVEL_ERROR, "[SERVER][PLAIN] setsockopt(SO_REUSEADDR) failed: %s\n", strerror(errno));
+        close(sockfd);
+        return ERROR;
+    }
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons((uint16_t)port);
+    addr.sin_addr.s_addr = INADDR_ANY;
+
+    if (bind(sockfd, (struct sockaddr *)&addr, sizeof(addr)) == -1)
+    {
+        log_msg(LOG_LEVEL_ERROR, "[SERVER][PLAIN] bind() failed on port %d: %s\n", port, strerror(errno));
+        close(sockfd);
+        return ERROR;
+    }
+
+    if (listen(sockfd, 128) == -1)
+    {
+        log_msg(LOG_LEVEL_ERROR, "[SERVER][PLAIN] listen() failed: %s\n", strerror(errno));
+        close(sockfd);
+        return ERROR;
+    }
+
+    return sockfd;
+}
+
+static int m_handle_new_plain_client(int listen_fd)
+{
+    int         new_client;
+    const char *welcome = "BIENVENUE\n";
+
+    new_client = accept(listen_fd, NULL, NULL);
+    if (new_client == -1)
+    {
+        log_msg(LOG_LEVEL_ERROR, "[SERVER][PLAIN] accept() failed: %s\n", strerror(errno));
+        return ERROR;
+    }
+    if (new_client >= FD_SETSIZE)
+    {
+        log_msg(LOG_LEVEL_WARN, "[SERVER][PLAIN] fd=%d >= FD_SETSIZE, closing\n", new_client);
+        close(new_client);
+        return ERROR;
+    }
+
+    conn_register(new_client, CONN_KIND_PLAIN);
+    line_buf_init(&m_plain_bufs[new_client]);
+    m_plain_states[new_client] = PLAIN_STATE_AWAIT_TEAM;
+
+    FD_SET(new_client, &m_read_fds);
+    if (new_client > m_max_fd)
+        m_max_fd = new_client;
+
+    log_msg(LOG_LEVEL_INFO, "[SERVER][PLAIN] New connection accepted: fd=%d\n", new_client);
+    if (conn_send(new_client, welcome, strlen(welcome)) == -1)
+    {
+        REMOVE_CLIENT(new_client);
+        return ERROR;
+    }
+    return SUCCESS;
+}
+
+static int m_handle_plain_line(int fd, char *line)
+{
+    char reply[64];
+    int  remaining;
+    int  map_x = 0;
+    int  map_y = 0;
+    int  n;
+
+    if (m_plain_states[fd] == PLAIN_STATE_AWAIT_TEAM)
+    {
+        log_auth_attempt(fd, "plain-player", line);
+        if (game_register_player(fd, line) == ERROR)
+        {
+            log_auth_fail(fd, "plain-text registration failed");
+            conn_send(fd, "ko\n", 3);
+            return ERROR;
+        }
+        remaining = game_get_team_remaining_clients(fd);
+        game_get_map_size(&map_x, &map_y);
+        n = snprintf(reply, sizeof(reply), "%d\n%d %d\n", remaining, map_x, map_y);
+        if (n < 0 || (size_t)n >= sizeof(reply))
+            return ERROR;
+        if (conn_send(fd, reply, (size_t)n) == -1)
+            return ERROR;
+        m_plain_states[fd] = PLAIN_STATE_PLAYER;
+        log_auth_ok(fd, "plain-player", line);
+        return SUCCESS;
+    }
+
+    /* S5f will dispatch plain-text player commands here. */
+    log_msg(LOG_LEVEL_DEBUG, "[SERVER][PLAIN] fd=%d line='%s' (commands wired in S5f)\n", fd, line);
+    return SUCCESS;
+}
+
+static int m_handle_plain_event(int fd)
+{
+    char buffer[4096];
+    char line[LINE_BUF_CAP];
+    int  bytes;
+    int  st;
+
+    bytes = conn_recv(fd, buffer, sizeof(buffer));
+    if (bytes <= 0)
+    {
+        if (bytes == 0)
+            log_net_disconnect(fd, "clean close by peer (plain)");
+        else
+            log_net_disconnect(fd, "recv error (plain)");
+
+        client *c;
+        if (m_game_get_client_from_fd(fd, &c) == SUCCESS && c && c->player)
+        {
+            if (c->player->is_leader)
+            {
+                m_team_clear_leader_flag(c->player->team_id, c->player->leader_level);
+                c->player->is_leader = 0;
+            }
+        }
+        REMOVE_CLIENT(fd);
+        return SUCCESS;
+    }
+
+    if (line_buf_feed(&m_plain_bufs[fd], buffer, (size_t)bytes) == LINE_TOO_LONG)
+    {
+        log_msg(LOG_LEVEL_WARN, "[SERVER][PLAIN] fd=%d line buffer overflow, closing\n", fd);
+        REMOVE_CLIENT(fd);
+        return SUCCESS;
+    }
+
+    while ((st = line_buf_next(&m_plain_bufs[fd], line, sizeof(line))) == LINE_OK)
+    {
+        if (m_handle_plain_line(fd, line) == ERROR)
+        {
+            REMOVE_CLIENT(fd);
+            return SUCCESS;
+        }
+    }
+    if (st == LINE_TOO_LONG)
+    {
+        log_msg(LOG_LEVEL_WARN, "[SERVER][PLAIN] fd=%d extracted line too long, closing\n", fd);
+        REMOVE_CLIENT(fd);
+        return SUCCESS;
+    }
+    return SUCCESS;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Deferred client removal                                            */
 /* ------------------------------------------------------------------ */
 
@@ -743,7 +928,15 @@ int server_select(void)
         if (!FD_ISSET(fd, &read_fds))
             continue;
 
-        if (fd == m_sock_server)
+        if (fd == m_sock_plain)
+        {
+            if (m_handle_new_plain_client(fd) == ERROR)
+            {
+                log_msg(LOG_LEVEL_ERROR,
+                    "[SERVER][PLAIN] Failed to accept new plain connection\n");
+            }
+        }
+        else if (fd == m_sock_server)
         {
             if (m_handle_new_client(fd) == ERROR)
             {
@@ -751,12 +944,21 @@ int server_select(void)
                     "[SERVER] Failed to accept new connection\n");
             }
         }
+        else if (conn_get_kind(fd) == CONN_KIND_PLAIN)
+        {
+            if (m_handle_plain_event(fd) == ERROR)
+            {
+                log_msg(LOG_LEVEL_ERROR,
+                    "[SERVER][PLAIN] Unrecoverable error for fd=%d - removing\n", fd);
+                REMOVE_CLIENT(fd);
+            }
+        }
         else
         {
             if (m_handle_client_event(fd) == ERROR)
             {
                 log_msg(LOG_LEVEL_ERROR,
-                    "[SERVER] Unrecoverable error for fd=%d — removing\n", fd);
+                    "[SERVER] Unrecoverable error for fd=%d - removing\n", fd);
                 REMOVE_CLIENT(fd);
             }
         }
@@ -770,25 +972,50 @@ int server_select(void)
 /*  Init / cleanup                                                     */
 /* ------------------------------------------------------------------ */
 
-int init_server(int port, char *cert, char *key)
+int init_server(int plain_port, int wss_port, char *cert, char *key)
 {
-    m_sock_server = init_ssl_al(cert, key, port, cb_on_accept_success);
-    if (m_sock_server == ERROR)
+    conn_reset();
+    memset(m_plain_states, 0, sizeof(m_plain_states));
+    FD_ZERO(&m_read_fds);
+    m_max_fd = -1;
+    m_sock_plain = -1;
+    m_sock_server = -1;
+
+    m_sock_plain = m_init_plain_listener(plain_port);
+    if (m_sock_plain == ERROR)
     {
         log_msg(LOG_LEVEL_ERROR,
-            "[SERVER] init_ssl_al() failed — cannot start server\n");
+            "[SERVER][PLAIN] Failed to bind plain-text port %d\n", plain_port);
         return ERROR;
     }
-
-    set_server_socket(m_sock_server);
-    m_max_fd = m_sock_server;
-    conn_reset();
-    FD_ZERO(&m_read_fds);
-    FD_SET(m_sock_server, &m_read_fds);
+    FD_SET(m_sock_plain, &m_read_fds);
+    if (m_sock_plain > m_max_fd)
+        m_max_fd = m_sock_plain;
 
     log_msg(LOG_LEVEL_BOOT,
-        "[SERVER] Listening socket ready: fd=%d port=%d\n",
-        m_sock_server, port);
+        "[SERVER][PLAIN] Listening socket ready: fd=%d port=%d\n",
+        m_sock_plain, plain_port);
+
+    if (wss_port > 0)
+    {
+        m_sock_server = init_ssl_al(cert, key, wss_port, cb_on_accept_success);
+        if (m_sock_server == ERROR)
+        {
+            log_msg(LOG_LEVEL_ERROR,
+                "[SERVER] init_ssl_al() failed on wss_port=%d\n", wss_port);
+            close(m_sock_plain);
+            m_sock_plain = -1;
+            return ERROR;
+        }
+        set_server_socket(m_sock_server);
+        FD_SET(m_sock_server, &m_read_fds);
+        if (m_sock_server > m_max_fd)
+            m_max_fd = m_sock_server;
+
+        log_msg(LOG_LEVEL_BOOT,
+            "[SERVER][WSS] Listening socket ready: fd=%d port=%d\n",
+            m_sock_server, wss_port);
+    }
     return SUCCESS;
 }
 
@@ -798,14 +1025,23 @@ void cleanup_server(void)
 
     for (fd = 0; fd <= m_max_fd; ++fd)
     {
-        if (fd != m_sock_server && FD_ISSET(fd, &m_read_fds))
+        if (fd != m_sock_server && fd != m_sock_plain && FD_ISSET(fd, &m_read_fds))
             REMOVE_CLIENT(fd);
     }
+    if (m_sock_plain >= 0)
+    {
+        FD_CLR(m_sock_plain, &m_read_fds);
+        close(m_sock_plain);
+        m_sock_plain = -1;
+    }
     if (m_sock_server >= 0)
+    {
         FD_CLR(m_sock_server, &m_read_fds);
-    cleanup_ssl_al();
-    m_sock_server = -1;
+        cleanup_ssl_al();
+        m_sock_server = -1;
+        ssl_table_free();
+    }
+    memset(m_plain_states, 0, sizeof(m_plain_states));
     conn_reset();
-    ssl_table_free();
     log_msg(LOG_LEVEL_INFO, "[SERVER] Cleaned up\n");
 }

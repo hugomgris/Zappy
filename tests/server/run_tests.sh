@@ -8,6 +8,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SERVER_DIR="$REPO_ROOT/server"
 SERVER_BIN="$SERVER_DIR/zappy"
 PORT="${ZAPPY_TEST_PORT:-18674}"
+PLAIN_PORT="${ZAPPY_PLAIN_PORT:-18675}"
 TMP_DIR="$(mktemp -d)"
 SRV_PID=""
 SRV_LOG=""
@@ -69,7 +70,7 @@ wait_port() {
 start_server() {
     RUN_NO=$((RUN_NO + 1))
     SRV_LOG="$TMP_DIR/server_$RUN_NO.log"
-    (cd "$SERVER_DIR" && exec "$SERVER_BIN" -p "$PORT" -x 10 -y 10 -n team1 team2 -c 20 -t 100 > "$SRV_LOG" 2>&1) &
+    (cd "$SERVER_DIR" && exec "$SERVER_BIN" -p "$PLAIN_PORT" --wss-port "$PORT" -x 10 -y 10 -n team1 team2 -c 20 -t 100 > "$SRV_LOG" 2>&1) &
     SRV_PID=$!
     wait_port
     kill -USR1 "$SRV_PID"      # the server starts paused: SIGUSR1 starts the game clock
@@ -92,7 +93,7 @@ SEED_LOG=""
 run_seed() {
     SEED_LOG="$TMP_DIR/seed_$RANDOM.log"
     set +e
-    (cd "$SERVER_DIR" && "$@" timeout 2 "$SERVER_BIN" -p "$PORT" -x 10 -y 10 -n team1 team2 -c 6 -t 100 > "$SEED_LOG" 2>&1)
+    (cd "$SERVER_DIR" && "$@" timeout 2 "$SERVER_BIN" -p "$PLAIN_PORT" --wss-port "$PORT" -x 10 -y 10 -n team1 team2 -c 6 -t 100 > "$SEED_LOG" 2>&1)
     set -e
     check_log_opened "$SEED_LOG"
     check_sanitizers "$SEED_LOG" "seed run"
@@ -102,7 +103,7 @@ echo "=== 1. Missing config file (must not crash) ==="
 mkdir -p "$TMP_DIR/noconf"
 cp -r "$SERVER_DIR/certs" "$TMP_DIR/noconf/"
 set +e
-(cd "$TMP_DIR/noconf" && timeout 3 "$SERVER_BIN" -p "$PORT" -x 10 -y 10 -n team1 team2 -c 6 -t 100 > "$TMP_DIR/noconf.log" 2>&1)
+(cd "$TMP_DIR/noconf" && timeout 3 "$SERVER_BIN" -p "$PLAIN_PORT" --wss-port "$PORT" -x 10 -y 10 -n team1 team2 -c 6 -t 100 > "$TMP_DIR/noconf.log" 2>&1)
 RC=$?
 set -e
 if [ "$RC" -ne 124 ]; then      # 124 = still running when `timeout` stopped it
@@ -166,6 +167,13 @@ echo "PASS"
 
 echo "=== 9. S5b CLI > config & no stdout tile spam (s5b_test.py) ==="
 ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/s5b_test.py"
+echo "PASS"
+
+echo "=== 10. S5e Plain-text listener & BIENVENUE handshake (plain_handshake_test.py) ==="
+start_server
+ZAPPY_PLAIN_PORT="$PLAIN_PORT" python3 "$SCRIPT_DIR/plain_handshake_test.py"
+assert_alive
+stop_server
 echo "PASS"
 
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="

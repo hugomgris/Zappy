@@ -150,6 +150,7 @@ int main(int argc, char **argv)
     /* Defaults */
     t_args args = {
         .port           = PORT,
+        .wss_port       = 0,
         .width          = 10,
         .height         = 10,
         .nb_clients     = 20,
@@ -208,7 +209,7 @@ int main(int argc, char **argv)
 
     parse_get_certificates(&args.cert, &args.key);
 
-    if (init_server(args.port, args.cert, args.key) == ERROR)
+    if (init_server(args.port, args.wss_port, args.cert, args.key) == ERROR)
         goto error;
 
     if (time_api_init_local(args.time_unit) == ERROR)

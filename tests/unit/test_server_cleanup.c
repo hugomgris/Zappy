@@ -77,6 +77,7 @@ int  cleanup_ssl_al(void) { g_cleanup_ssl_al_calls++; return 0; }
 void ssl_table_free(void) {}
 
 #include "../../server/srcs/server/conn.c"
+#include "../../server/srcs/server/line_buf.c"
 #include "../../server/srcs/server/server.c"
 
 void setUp(void)
@@ -94,7 +95,7 @@ void tearDown(void) {}
 
 void test_cleanup_server_skips_listening_socket_and_removes_only_clients(void)
 {
-    TEST_ASSERT_EQUAL_INT(SUCCESS, init_server(4242, "c.pem", "k.pem"));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, init_server(0, 4242, "c.pem", "k.pem"));
     /* m_sock_server is fd 5; simulate two connected clients on fds 8 and 11 */
     conn_register(8, CONN_KIND_WSS);
     conn_register(11, CONN_KIND_WSS);

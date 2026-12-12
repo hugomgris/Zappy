@@ -22,12 +22,14 @@
     printf("  -c <nb>\t\t\t\tNumber of clients authorized at the beginning of the game\n");\
     printf("  -t <t>\t\t\t\tTime unit divider (the greater t is, the faster the game will go)\n");\
     printf("  -f <file>\t\t\t\tConfiguration file path (CLI flags take precedence)\n");\
+    printf("  --wss-port <port>\t\t\tOptional TLS/WSS JSON port (disabled by default)\n");\
     exit(x);\
 } while(0)
 
 typedef struct s_args
 {
     int         port;
+    int         wss_port;
     uint32_t    width;
     uint32_t    height;
     int         nb_clients;
