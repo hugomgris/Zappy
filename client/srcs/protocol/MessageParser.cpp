@@ -1,165 +1,181 @@
 #include "MessageParser.hpp"
 #include "../helpers/Logger.hpp"
-#include "../../incs/third_party/json.hpp"
 #include "../../incs/CheckedParse.hpp"
 
-#include <algorithm>
-#include <cmath>
-#include <iostream>
+#include <cctype>
+#include <sstream>
 
-using json = nlohmann::json;
+namespace {
+
+std::string trim(const std::string& s) {
+	std::size_t start = 0;
+	while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start])))
+		++start;
+	std::size_t end = s.size();
+	while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1])))
+		--end;
+	return s.substr(start, end - start);
+}
+
+bool tryParseInventory(const std::string& inner, Inventory& out) {
+	std::stringstream ss(inner);
+	std::string part;
+	int matched = 0;
+	while (std::getline(ss, part, ',')) {
+		std::istringstream ps(trim(part));
+		std::string name;
+		int count = 0;
+		std::string extra;
+		if (!(ps >> name >> count) || (ps >> extra))
+			return false;
+		if      (name == "nourriture") { out.nourriture = count; matched++; }
+		else if (name == "linemate")   { out.linemate   = count; matched++; }
+		else if (name == "deraumere")  { out.deraumere  = count; matched++; }
+		else if (name == "sibur")      { out.sibur      = count; matched++; }
+		else if (name == "mendiane")   { out.mendiane   = count; matched++; }
+		else if (name == "phiras")     { out.phiras     = count; matched++; }
+		else if (name == "thystame")   { out.thystame   = count; matched++; }
+		else return false;
+	}
+	return matched > 0;
+}
+
+std::vector<VisionTile> parseVision(const std::string& inner) {
+	std::vector<VisionTile> tiles;
+	int currentLevel = 0;
+	int tilesInLevel = 1;
+	int tilesProcessed = 0;
+
+	std::size_t pos = 0;
+	while (true) {
+		if (tilesProcessed >= tilesInLevel) {
+			currentLevel++;
+			tilesInLevel = 2 * currentLevel + 1;
+			tilesProcessed = 0;
+		}
+		std::size_t comma = inner.find(',', pos);
+		std::string seg = (comma == std::string::npos)
+			? inner.substr(pos)
+			: inner.substr(pos, comma - pos);
+
+		VisionTile tile;
+		tile.distance = currentLevel;
+		tile.localX = tilesProcessed - currentLevel;
+		tile.localY = currentLevel;
+
+		std::istringstream iss(seg);
+		std::string word;
+		while (iss >> word) {
+			if (word == "player")
+				tile.playerCount++;
+			else
+				tile.items.push_back(word);
+		}
+		tiles.push_back(std::move(tile));
+		tilesProcessed++;
+
+		if (comma == std::string::npos)
+			break;
+		pos = comma + 1;
+	}
+	return tiles;
+}
+
+} // namespace
 
 ServerMessage MessageParser::parse(const std::string& raw) {
 	Logger::debug("RX: " + raw);
 	ServerMessage msg;
 	msg.raw = raw;
 
-	// parse the raw string received through the socket
-	json root;
-	try {
-		root = json::parse(raw);
-	} catch(const json::exception &e) {
-		Logger::error("Failed to parse JSON: " + std::string(e.what()));
+	std::string line = trim(raw);
+	if (line.empty())
+		return msg;
+
+	if (line == "BIENVENUE") {
+		msg.type = MsgType::Bienvenue;
 		return msg;
 	}
 
-	// get the msg type
-	if (root.contains("type") && root.at("type").is_string()) {
-		std::string typeStr = root.at("type").get<std::string>();
-		if		(typeStr == "bienvenue")	msg.type = MsgType::Bienvenue;
-		else if	(typeStr == "welcome")		msg.type = MsgType::Welcome;
-		else if	(typeStr == "response")		msg.type = MsgType::Response;
-		else if	(typeStr == "error")		msg.type = MsgType::Error;
-		else if	(typeStr == "event")		msg.type = MsgType::Event;
-		else if	(typeStr == "message")		msg.type = MsgType::Broadcast;
-		else if (typeStr == "game_end")		msg.type = MsgType::GameEnd;
+	if (line == "mort") {
+		msg.type = MsgType::Response;
+		msg.status = "died";
+		return msg;
 	}
 
-	// get common fields
-	if (root.contains("cmd") && root.at("cmd").is_string())
-		msg.cmd = root.at("cmd").get<std::string>();
-	if (root.contains("arg") && root.at("arg").is_string())
-		msg.arg = root.at("arg").get<std::string>();
-	if (root.contains("status") && root.at("status").is_string())
-		msg.status = root.at("status").get<std::string>();
-
-	// welcome case
-	if (msg.type == MsgType::Welcome) {
-		if (root.contains("remaining_clients") && root.at("remaining_clients").is_number())
-			msg.remainingSlots = root.at("remaining_clients").get<int>();
-
-		if (root.contains("x") && root.at("x").is_number())
-			msg.playerX = root.at("x").get<int>();
-
-		if (root.contains("y") && root.at("y").is_number())
-			msg.playerY = root.at("y").get<int>();
-			
-		if (root.contains("orientation") && root.at("orientation").is_number())
-			msg.playerOrientation = static_cast<Orientation>(root.at("orientation").get<int>());
-
-		if (root.contains("map_size")) {
-			const auto& ms = root.at("map_size");
-			if (ms.contains("x") && ms.contains("y")) {
-				msg.mapWidth = ms.at("x").get<int>();
-				msg.mapHeight = ms.at("y").get<int>();
-			}
-		}
+	if (line == "ok" || line == "ko") {
+		msg.type = MsgType::Response;
+		msg.status = line;
+		return msg;
 	}
 
-	// vision/voir case
-	if (msg.type == MsgType::Response && msg.cmd == "voir") {
-		if (msg.isKo()) {
-			Logger::warn("Failed to execute voir command");
+	if (line == "elevation en cours") {
+		msg.type = MsgType::Response;
+		msg.cmd = "incantation";
+		msg.status = "in_progress";
+		return msg;
+	}
+
+	const std::string lvlPrefix = "niveau actuel : ";
+	if (line.rfind(lvlPrefix, 0) == 0) {
+		msg.type = MsgType::Event;
+		msg.cmd = "incantation";
+		msg.status = "level_up";
+		msg.arg = trim(line.substr(lvlPrefix.size()));
+		return msg;
+	}
+
+	const std::string msgPrefix = "message ";
+	if (line.rfind(msgPrefix, 0) == 0) {
+		std::string rest = line.substr(msgPrefix.size());
+		std::size_t comma = rest.find(',');
+		if (comma != std::string::npos) {
+			std::string dirStr = trim(rest.substr(0, comma));
+			std::string text = rest.substr(comma + 1);
+			msg.type = MsgType::Broadcast;
+			msg.messageText = text;
+			std::optional<int> dir = parseInt(dirStr, 0, 8);
+			if (dir)
+				msg.broadcastDirection = *dir;
+			else
+				Logger::warn("Failed to parse message direction: " + dirStr);
 			return msg;
 		}
+	}
 
-		if (root.contains("vision") && root.at("vision").is_array()) {
-			std::vector<VisionTile> tiles;
-			const auto& visionArr = root.at("vision");
+	const std::string depPrefix = "deplacement: ";
+	if (line.rfind(depPrefix, 0) == 0) {
+		msg.type = MsgType::Event;
+		msg.cmd = "deplacement";
+		msg.status = trim(line.substr(depPrefix.size()));
+		return msg;
+	}
 
-			int currentLevel	= 0;
-			int tilesInLevel	= 1;
-			int tilesProcessed	= 0;
-
-			for (const auto& tileArr : visionArr) {
-				if (tilesProcessed >= tilesInLevel) {
-					currentLevel++;
-					tilesInLevel = 2 * currentLevel + 1;
-					tilesProcessed = 0;
-				}
-
-				if (tileArr.is_array()) {
-					VisionTile tile;
-					tile.distance = currentLevel;
-					tile.localX = tilesProcessed - currentLevel;
-					tile.localY = currentLevel;
-
-					for (const auto& item : tileArr) {
-						if (item.is_string()) {
-							std::string s = item.get<std::string>();
-							if (s == "player") {
-								tile.playerCount++;
-							} else {
-								tile.items.push_back(s);
-							}
-						}
-					}
-					tiles.push_back(tile);
-				}
-				tilesProcessed++;
-			}
-			msg.vision = tiles;
-			Logger::debug("Parsed " + std::to_string(tiles.size()) + " vision tiles");
+	if (line.front() == '{' && line.back() == '}') {
+		std::string inner = line.substr(1, line.size() - 2);
+		Inventory inv;
+		if (tryParseInventory(inner, inv)) {
+			msg.type = MsgType::Response;
+			msg.cmd = "inventaire";
+			msg.status = "ok";
+			msg.inventory = inv;
+			return msg;
 		}
+		msg.type = MsgType::Response;
+		msg.cmd = "voir";
+		msg.status = "ok";
+		msg.vision = parseVision(inner);
+		return msg;
 	}
 
-	// inventory case
-	if (msg.type == MsgType::Response && msg.cmd == "inventaire") {
-		if (root.contains("inventaire") && root.at("inventaire").is_object()) {
-			const auto& inv = root.at("inventaire");
-			Inventory inventory;
-
-			if (inv.contains("nourriture")) inventory.nourriture = inv.at("nourriture").get<int>();
-			if (inv.contains("linemate"))   inventory.linemate   = inv.at("linemate").get<int>();
-			if (inv.contains("deraumere"))  inventory.deraumere  = inv.at("deraumere").get<int>();
-			if (inv.contains("sibur"))      inventory.sibur      = inv.at("sibur").get<int>();
-			if (inv.contains("mendiane"))   inventory.mendiane   = inv.at("mendiane").get<int>();
-			if (inv.contains("phiras"))     inventory.phiras     = inv.at("phiras").get<int>();
-			if (inv.contains("thystame"))   inventory.thystame   = inv.at("thystame").get<int>();
-			msg.inventory = inventory;
-		}
+	if (auto slots = parseInt(line, 0)) {
+		msg.type = MsgType::Response;
+		msg.cmd = "connect_nbr";
+		msg.status = "ok";
+		msg.connectNbr = *slots;
+		return msg;
 	}
 
-	// broadcast case
-	if (msg.type == MsgType::Broadcast) {
-		if (!msg.arg.empty())
-			msg.messageText = msg.arg;
-		if (!msg.status.empty()) {
-			std::optional<int> direction = parseInt(msg.status, 0, 8);
-			if (direction)
-				msg.broadcastDirection = *direction;
-			else
-				Logger::warn("Failed to parse message direction: " + msg.status);
-		}
-	}
-
-	if (msg.type == MsgType::GameEnd) {
-		if (root.contains("winner_team") && root["winner_team"].is_string())
-			msg.winnerTeam = root["winner_team"].get<std::string>();
-		if (root.contains("winner_team_id") && root["winner_team_id"].is_number())
-			msg.winnerTeamId = root["winner_team_id"].get<int>();
-	}
-
-	// connect_nbr case
-	if (msg.type == MsgType::Response && msg.cmd == "connect_nbr") {
-		if (root.contains("arg") && root.at("arg").is_string()) {
-			std::optional<int> slots = parseInt(root.at("arg").get<std::string>(), 0);
-			if (slots)
-				msg.connectNbr = *slots;
-			else
-				Logger::warn("Failed to parse connect_nbr value: " + root.at("arg").get<std::string>());
-		}
-	}
-	
+	Logger::warn("MessageParser: unrecognized plain-text line: " + line);
 	return msg;
 }

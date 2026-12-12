@@ -78,20 +78,15 @@ void Behavior::disbandRally(bool wasLeader) {
 	_rallyingTimeoutMs			= 0;
 	clearNavPlan();
 
+	_leaderNonce = 0;
 	if (wasLeader) {
 		int levelAtDisband = _state.player.level;
-		_sender.sendDisbandLeader();
-		_sender.expect("disband_leader", [this, levelAtDisband](const ServerMessage&) {
-			_ignoreDone = false;
-			_commandInFlight = true;
-			_sender.sendBroadcast("DONE:" + _teamName + ":" + std::to_string(levelAtDisband));
-			_sender.expect("broadcast", [this](const ServerMessage&) {
-				_commandInFlight = false;
-			});
-		});
-
-		_ignoreDone = true;
+		_ignoreDone = false;
 		_commandInFlight = true;
+		_sender.sendBroadcast("DONE:" + _teamName + ":" + std::to_string(levelAtDisband));
+		_sender.expect("broadcast", [this](const ServerMessage&) {
+			_commandInFlight = false;
+		});
 
 		Logger::info("Client with level " + std::to_string(_state.player.level) + " disbanded as LEADER");
 	} else {
@@ -524,55 +519,17 @@ void Behavior::tickClaimingLeader() {
 	if (_lastTickMs < _claimJitterEndMs)
 		return;
 
-	_claimSent = true;
-	_commandInFlight = true;
-
-	Logger::info("Behavior: sending claim_leader for level " +
-		std::to_string(_state.player.level));
-
-	_sender.sendClaimLeader();
-	_sender.expect("claim_leader", [this](const ServerMessage& msg) {
-		_commandInFlight = false;
-		_claimSent = false;
-
-		if (msg.isOk()) {
-			Logger::info("Behavior: claim_leader OK — entering Leading");
-			_isLeader             = true;
-			_rallyLevel           = _state.player.level;
-			_peerConfirmedCount   = 0;
-			_lastRallyBroadcastMs = 0;
-			_leadingTimeoutMs     = 0;
-			_aiState = AIState::Leading;
-
-		} else {
-			Logger::info("Behavior: claim_leader KO — resetting rally state");
-			_isLeader             = false;
-			_isMovingToRally      = false;
-			_isRallying           = false;
-			_claimSent            = false;
-			_hereSent             = false;
-			_peerConfirmedCount   = 0;
-			_rallyBroadcastCount  = 0;
-			_waitingForBroadcast  = false;
-			_leadingTimeoutMs     = 0;
-			_movingToRallyTimeoutMs = 0;
-			_rallyingTimeoutMs    = 0;
-			clearNavPlan();
-
-			if (_broadcastDirection == 0) {
-				Logger::info("Behavior: claim_leader KO — already on leader tile → Rallying");
-				_aiState = AIState::Rallying;
-			} else if (_broadcastDirection > 0) {
-				Logger::info("Behavior: claim_leader KO — known direction " +
-					std::to_string(_broadcastDirection) + " → MovingToRally");
-				_aiState = AIState::MovingToRally;
-			} else {
-				Logger::info("Behavior: claim_leader KO — no leader broadcast seen yet → CollectStones");
-				_broadcastDirection = -1;
-				_aiState = AIState::CollectStones;
-			}
-		}
-	});
+	_claimJitterEndMs     = 0;
+	_claimSent            = false;
+	_isLeader             = true;
+	_leaderNonce          = (std::rand() % 900000) + 100000;
+	_rallyLevel           = _state.player.level;
+	_peerConfirmedCount   = 0;
+	_lastRallyBroadcastMs = 0;
+	_leadingTimeoutMs     = 0;
+	_aiState              = AIState::Leading;
+	Logger::info("Behavior: broadcast leader election won (nonce=" +
+		std::to_string(_leaderNonce) + ") — entering Leading");
 }
 
 void Behavior::tickLeading(int64_t nowMs) {
@@ -612,7 +569,7 @@ void Behavior::tickLeading(int64_t nowMs) {
 		Logger::info("Leader sending RALLY  for team " + _teamName + " and level " + std::to_string(_state.player.level) + " from position x=" +
 					std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y));
 
-		_sender.sendBroadcast("RALLY:" + _teamName + ":" + std::to_string(_state.player.level));
+		_sender.sendBroadcast("RALLY:" + _teamName + ":" + std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce));
 		_sender.expect("broadcast", [this](const ServerMessage&) {
 			_commandInFlight = false;
 		});
@@ -955,7 +912,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 		Logger::info("Leader sending RALLY  for team " + _teamName + " and level " + std::to_string(_state.player.level) + " from position x=" +
 					std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y));
 
-		_sender.sendBroadcast("RALLY:" + _teamName + ":" + std::to_string(_state.player.level));
+		_sender.sendBroadcast("RALLY:" + _teamName + ":" + std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce));
 		_sender.expect("broadcast", [this](const ServerMessage&) {
 			_commandInFlight = false;
 		});
@@ -1055,14 +1012,21 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		" msg='" + text + "'");
 
 	if (text.rfind("RALLY:", 0) == 0) {
-		if (_isLeader) return;
-		
 		std::string rest = text.substr(6);
 		size_t colonPos = rest.find(':');
 		if (colonPos == std::string::npos) return;
 
 		std::string team = rest.substr(0, colonPos);
-		std::optional<int> parsedLevel = parseInt(rest.substr(colonPos + 1), 1, 8);
+		std::string afterTeam = rest.substr(colonPos + 1);
+		size_t nonceColon = afterTeam.find(':');
+		std::string levelStr = (nonceColon == std::string::npos) ? afterTeam : afterTeam.substr(0, nonceColon);
+		int otherNonce = 0;
+		if (nonceColon != std::string::npos) {
+			auto parsedNonce = parseInt(afterTeam.substr(nonceColon + 1), 0);
+			if (!parsedNonce) return;
+			otherNonce = *parsedNonce;
+		}
+		std::optional<int> parsedLevel = parseInt(levelStr, 1, 8);
 		if (!parsedLevel) {
 			Logger::debug("Behavior: ignoring malformed broadcast (bad level): " + text);
 			return;
@@ -1071,6 +1035,19 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 
 		if (team != _teamName) return;
 		if (level != _state.player.level) return;
+
+		if (_isLeader) {
+			if (otherNonce > _leaderNonce) {
+				Logger::info("Behavior: yielding leadership to higher nonce " + std::to_string(otherNonce));
+				_isLeader = false;
+				_leaderNonce = 0;
+				_peerConfirmedCount = 0;
+				_leadingTimeoutMs = 0;
+				_aiState = (direction == 0) ? AIState::Rallying : AIState::MovingToRally;
+			} else {
+				return;
+			}
+		}
 
 		int previousDirection = _broadcastDirection;
 		
@@ -1138,6 +1115,9 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		}
 
 		if (_aiState == AIState::ClaimingLeader) {
+			_claimJitterEndMs = 0;
+			_isMovingToRally = false;
+			_aiState = AIState::MovingToRally;
 			return;
 		}
 

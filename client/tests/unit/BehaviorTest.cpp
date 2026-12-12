@@ -12,7 +12,7 @@ class FakeSender : public Sender {
         std::string lastCmd;
         std::function<void(const ServerMessage&)> lastCallback;
 
-        FakeSender(WebsocketClient& ws) : Sender(ws) {}
+        FakeSender(PlainClient& client) : Sender(client) {}
 
         Result sendVoir() override       { lastCmd = "voir";       return Result::success(); }
         Result sendInventaire() override { lastCmd = "inventaire"; return Result::success(); }
@@ -54,14 +54,14 @@ static ServerMessage makeInventaireResponse(Inventory inv) {
     return msg;
 }
 
-class MockWebsocketClient : public WebsocketClient {
+class MockPlainClient : public PlainClient {
     public:
         MOCK_METHOD(IoResult, sendText, (const std::string& text), (override));
 };
 
 class BehaviorTest : public ::testing::Test {
     protected:
-        MockWebsocketClient ws;   // reuse the one from SenderTest
+        MockPlainClient ws;   // reuse the one from SenderTest
         FakeSender          sender{ws};
         WorldState          state;
         std::string         name = "team1";

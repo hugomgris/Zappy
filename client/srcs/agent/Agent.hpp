@@ -2,10 +2,9 @@
 
 #include "State.hpp"
 #include "Behavior.hpp"
-#include "../net/WebsocketClient.hpp"
+#include "../net/PlainClient.hpp"
 #include "../protocol/MessageParser.hpp"
 #include "../protocol/Sender.hpp"
-#include "../net/FrameCodec.hpp"
 #include "../../incs/Result.hpp"
 
 #include <string>
@@ -20,7 +19,7 @@ class Agent {
 		std::string	_key;
 		bool _forkEnabled = true;
 
-		WebsocketClient	_ws;
+		PlainClient	_client;
 		Sender			_sender;
 		WorldState		_state;
 		Behavior		_behavior;
