@@ -164,4 +164,8 @@ assert_alive
 stop_server
 echo "PASS"
 
+echo "=== 9. S5b CLI > config & no stdout tile spam (s5b_test.py) ==="
+ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/s5b_test.py"
+echo "PASS"
+
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="
