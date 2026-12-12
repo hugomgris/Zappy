@@ -28,8 +28,6 @@ typedef enum
     INCANTATION,
     FORK,
     CONNECT_NBR,
-    CLAIM_LEADER,
-    DISBAND_LEADER,
     MAX_COMMANDS
 } command_type;
 
@@ -79,8 +77,6 @@ typedef struct player_s
     client *client; /* Owning connection (NULL or socket_fd < 0 when disconnected) */
     int team_id;
     int level;
-    int leader_level;
-    int is_leader;
     position pos;
     direction dir;
     inventory inv;
@@ -109,14 +105,6 @@ typedef struct
     int* p2c; /* player ids (player.id) of the hatched eggs waiting to be claimed */
     int p2c_size; /* size of player_to_claim array */
     int* players; /* player ids (player.id) of the connected members of the team */
-
-    /*
-     * leader_flags: one bit per level (bit 0 = level 1, bit 7 = level 8).
-     * A set bit means a client from this team is currently the leader for
-     * that level's incantation rally.  The server sets it on claim_leader
-     * and clears it on disband_leader or when the incantation resolves.
-     */
-    uint8_t leader_flags; /* NEW */
 } team;
 
 typedef struct
@@ -140,7 +128,6 @@ struct client_s
     int socket_fd;
     player* player;
     event_buffer event_buffer;
-    int is_leader;
 };
 
 typedef struct

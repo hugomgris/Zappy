@@ -49,7 +49,6 @@ void game_get_player_spawn(int fd, int *x, int *y, int *o)
     if (o) *o = 0;
 }
 int  m_game_get_client_from_fd(int fd, client **out) { (void)fd; if (out) *out = NULL; return ERROR; }
-void m_team_clear_leader_flag(int team_id, int level) { (void)team_id; (void)level; }
 
 int  time_api_update(time_api *_api) { (void)_api; return 0; }
 struct timeval *time_api_next_timeout(time_api *_api, uint64_t d, struct timeval *b)
