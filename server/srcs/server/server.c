@@ -786,10 +786,13 @@ void cleanup_server(void)
 
     for (fd = 0; fd <= m_max_fd; ++fd)
     {
-        if (FD_ISSET(fd, &m_read_fds))
+        if (fd != m_sock_server && FD_ISSET(fd, &m_read_fds))
             REMOVE_CLIENT(fd);
     }
+    if (m_sock_server >= 0)
+        FD_CLR(m_sock_server, &m_read_fds);
     cleanup_ssl_al();
+    m_sock_server = -1;
     ssl_table_free();
     log_msg(LOG_LEVEL_INFO, "[SERVER] Cleaned up\n");
 }

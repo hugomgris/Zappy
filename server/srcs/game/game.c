@@ -461,15 +461,13 @@ static int m_send_map_observer(void* _p, void* _arg)
 
 static void m_print_tile(int x, int y) {
     tile *t = MAP(x, y);
-    printf("Tile contents (%d,%d): ", x, y);
-        if (t->players)
-            printf("Players: %d\n", t->players->id);
-        else
-            printf("No players\n");
-        printf("Items: ");
-        printf("Nourriture: %d, Linemate: %d, Deraumere: %d, Sibur: %d, Mendiane: %d, Phiras: %d, Thystame: %d\n",
-            t->items.nourriture, t->items.linemate, t->items.deraumere,
-            t->items.sibur, t->items.mendiane, t->items.phiras, t->items.thystame);
+    log_msg(LOG_LEVEL_DEBUG,
+        "Tile (%d,%d) [%s: %d] items: food=%d lin=%d der=%d sib=%d men=%d phi=%d thy=%d\n",
+        x, y,
+        t->players ? "player" : "empty",
+        t->players ? t->players->id : 0,
+        t->items.nourriture, t->items.linemate, t->items.deraumere,
+        t->items.sibur, t->items.mendiane, t->items.phiras, t->items.thystame);
 }
 
 int m_game_add_player_to_tile(tile *t, player *p)
@@ -1044,7 +1042,7 @@ static int m_command_prend(void* _p, void* _arg)
     else {
         ret = m_player_respond(p, "prend", arg, "ok");
 
-        log_msg(LOG_LEVEL_WARN, "Player %d picked %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
+        log_msg(LOG_LEVEL_INFO, "Player %d picked %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
         m_print_tile(p->pos.x, p->pos.y);
     }
 
@@ -1080,7 +1078,7 @@ static int m_command_pose(void* _p, void* _arg)
         ret = m_player_respond(p, "pose", arg, "ko");
     else {
         ret = m_player_respond(p, "pose", arg, "ok");
-        log_msg(LOG_LEVEL_WARN, "Player %d POSED %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
+        log_msg(LOG_LEVEL_INFO, "Player %d POSED %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
         m_print_tile(p->pos.x, p->pos.y);
     }
 
@@ -1336,37 +1334,37 @@ static int m_game_check_can_incantation(player* p, bool check_items)
     if (check_items == true)
     {
         if (t->items.nourriture < reqs->inv.nourriture) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW NOURRITURE\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW NOURRITURE\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
         if (t->items.linemate < reqs->inv.linemate) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW LINEMATE\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW LINEMATE\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
         if (t->items.deraumere < reqs->inv.deraumere) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW DERAUMERE\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW DERAUMERE\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
         if (t->items.sibur < reqs->inv.sibur) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW SIBUR\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW SIBUR\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
         if (t->items.mendiane < reqs->inv.mendiane) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW MENDIANE\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW MENDIANE\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
         if (t->items.phiras < reqs->inv.phiras) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW PHIRAS\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW PHIRAS\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
         if (t->items.thystame < reqs->inv.thystame) {
-            log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW THYSTAME\n", p->id, p->level, p->pos.x, p->pos.y);
+            log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW THYSTAME\n", p->id, p->level, p->pos.x, p->pos.y);
             m_print_tile(p->pos.x, p->pos.y);
             return ERROR;
         }
@@ -1382,7 +1380,7 @@ static int m_game_check_can_incantation(player* p, bool check_items)
     }
 
     if (p_count < reqs->player_number) {
-        log_msg(LOG_LEVEL_WARN, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW PLAYERS -> count=%d vs reqs=%d\n", p->id, p->level, p->pos.x, p->pos.y, p_count, reqs->player_number);
+        log_msg(LOG_LEVEL_DEBUG, "Failed to run incantation for player %d for level %d at position %d-%d. Reason: LOW PLAYERS -> count=%d vs reqs=%d\n", p->id, p->level, p->pos.x, p->pos.y, p_count, reqs->player_number);
         m_print_tile(p->pos.x, p->pos.y);
         return ERROR;
     }
@@ -1395,6 +1393,7 @@ static int m_command_real_incantation(void* _p, void* _arg)
     player* p;
     tile* t;
     player* p2;
+    level_requisites* reqs;
     int initial_level;
 
     p = (player*)_p;
@@ -1409,10 +1408,22 @@ static int m_command_real_incantation(void* _p, void* _arg)
         return m_player_respond(p, "incantation", NULL, "ko");
     }
 
-    if (m_game_check_can_incantation(p, false) == ERROR)
+    if (m_game_check_can_incantation(p, true) == ERROR)
     {
         m_team_clear_leader_flag(p->team_id, p->level);
         return m_player_respond(p, "incantation", NULL, "ko");
+    }
+
+    if (!m_easy_ascension_mode && p->level >= 1 && p->level <= LEVEL_MAX)
+    {
+        reqs = &level_reqs[p->level - 1];
+        t->items.nourriture -= reqs->inv.nourriture;
+        t->items.linemate -= reqs->inv.linemate;
+        t->items.deraumere -= reqs->inv.deraumere;
+        t->items.sibur -= reqs->inv.sibur;
+        t->items.mendiane -= reqs->inv.mendiane;
+        t->items.phiras -= reqs->inv.phiras;
+        t->items.thystame -= reqs->inv.thystame;
     }
 
     p2 = t->players;
@@ -1438,7 +1449,6 @@ static int m_command_incantation(void* _p, void* _arg)
     player* p;
     tile* t;
     player* p2;
-    level_requisites* reqs;
     client* c;
     char level[12];
 
@@ -1463,18 +1473,6 @@ static int m_command_incantation(void* _p, void* _arg)
         return m_player_respond(p, "incantation", NULL, "ko");
 
     t = MAP(p->pos.x, p->pos.y);
-    reqs = &level_reqs[p->level - 1]; /* if level 0, we'll go to 0 pos to check */
-
-    if (!m_easy_ascension_mode)
-    {
-        t->items.nourriture -= reqs->inv.nourriture;
-        t->items.linemate -= reqs->inv.linemate;
-        t->items.deraumere -= reqs->inv.deraumere;
-        t->items.sibur -= reqs->inv.sibur;
-        t->items.mendiane -= reqs->inv.mendiane;
-        t->items.phiras -= reqs->inv.phiras;
-        t->items.thystame -= reqs->inv.thystame;
-    }
 
     c = p->client;
     if (!c || c->socket_fd < 0)
