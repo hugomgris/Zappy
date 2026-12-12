@@ -1499,7 +1499,19 @@ static int m_command_incantation(void* _p, void* _arg)
         p2 = p2->next_on_tile;
     }
 
-    time_api_schedule_client_event_front(NULL, &c->event_buffer, m_incantation_time, m_command_real_incantation, p, strdup(level));
+    for (int q = 0; q < c->event_buffer.count; q++)
+    {
+        int q_idx = (c->event_buffer.head + q) % MAX_EVENTS;
+        c->event_buffer.events[q_idx].exec_time += (uint64_t)m_incantation_time;
+    }
+    {
+        char *lvl_arg = strdup(level);
+        if (time_api_schedule_client_event_front(NULL, &c->event_buffer, m_incantation_time, m_command_real_incantation, p, lvl_arg) < 0)
+        {
+            free(lvl_arg);
+            log_msg(LOG_LEVEL_WARN, "Incantation follow-up dropped (buffer full) for player %d\n", p->id);
+        }
+    }
 
     return m_player_respond(p, "incantation", NULL, "in_progress");
 }
@@ -2087,7 +2099,8 @@ int game_execute_command(int fd, char *cmd, char *_arg)
     if (command == MAX_COMMANDS)
     {
         log_msg(LOG_LEVEL_WARN, "Unknown command %s from fd=%d\n", cmd, fd);
-        return ERROR;
+        m_player_respond(c->player, cmd, NULL, "ko");
+        return SUCCESS;
     }
 
     if (_arg)
@@ -2101,9 +2114,14 @@ int game_execute_command(int fd, char *cmd, char *_arg)
             t_api->current_time_units,
             t_api->current_time_units + command_prototypes[command].delay);
 
-    ret = time_api_schedule_client_event(NULL, &c->event_buffer,\
-    command_prototypes[command].delay,\
-    command_prototypes[command].prototype, c->player, arg);
+    ret = time_api_schedule_client_event(NULL, &c->event_buffer,
+        command_prototypes[command].delay,
+        command_prototypes[command].prototype, c->player, arg);
+    if (ret < 0)
+    {
+        free(arg);
+        return SUCCESS;
+    }
     
     // Debug: Print event buffer state after scheduling
     log_msg(LOG_LEVEL_DEBUG, "Event buffer now: count=%d, head=%d, tail=%d\n",

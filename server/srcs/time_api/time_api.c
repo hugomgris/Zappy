@@ -253,7 +253,16 @@ int time_api_schedule_client_event(time_api *_api, event_buffer *buffer, int del
         return -1;
     }
 
-    new_event.exec_time = api->current_time_units + delay;
+    uint64_t base_time = api->current_time_units;
+    if (buffer->count > 0)
+    {
+        int      last_idx  = (buffer->tail - 1 + MAX_EVENTS) % MAX_EVENTS;
+        uint64_t last_time = buffer->events[last_idx].exec_time;
+        if (last_time > base_time)
+            base_time = last_time;
+    }
+
+    new_event.exec_time = base_time + (uint64_t)delay;
     new_event.callback  = callback;
     new_event.data      = data;
     new_event.arg       = arg;

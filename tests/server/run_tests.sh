@@ -157,18 +157,11 @@ assert_alive
 stop_server
 echo "PASS"
 
-echo "=== 8. Command burst chaining (burst_test.py; expected failure until S5) ==="
+echo "=== 8. Command burst chaining (burst_test.py) ==="
 start_server
-set +e
 ZAPPY_TEST_PORT="$PORT" python3 "$SCRIPT_DIR/burst_test.py" 100 5
-BURST_RC=$?
-set -e
 assert_alive
 stop_server
-if [ "$BURST_RC" -eq 0 ]; then
-    echo "UNEXPECTED PASS: burst_test.py passed. Command delays are now chained: remove the XFAIL handling in run_tests.sh."
-    exit 1
-fi
-echo "XFAIL (expected until S5 chains command delays)"
+echo "PASS"
 
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="
