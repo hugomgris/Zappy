@@ -13,7 +13,7 @@ SANITIZE_CFLAGS = -std=gnu17 $(WARN_FLAGS) -g -O1 -fno-omit-frame-pointer -fsani
 #########
 
 #########
-FILES = main parse_arg ssl_al ssl_table conn server ft_list ft_malloc game time_api config_file log
+FILES = main parse_arg ssl_al ssl_table conn line_buf server ft_list ft_malloc game time_api config_file log
 
 SRC = $(addsuffix .c, $(FILES))
 
