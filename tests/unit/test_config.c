@@ -183,6 +183,9 @@ void test_parse_args_accepts_positional_port_shorthand(void)
     TEST_ASSERT_EQUAL_INT(5555, args.port);
 }
 
+void test_cli_flags_override_config_file_values(void);
+void test_config_file_values_apply_when_cli_omits_flags(void);
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -193,5 +196,72 @@ int main(void)
     RUN_TEST(test_parse_config_missing_file_returns_error);
     RUN_TEST(test_parse_args_parses_standard_flags_and_multiple_teams);
     RUN_TEST(test_parse_args_accepts_positional_port_shorthand);
+    RUN_TEST(test_cli_flags_override_config_file_values);
+    RUN_TEST(test_config_file_values_apply_when_cli_omits_flags);
     return UNITY_END();
+}
+
+void test_cli_flags_override_config_file_values(void)
+{
+    char path[] = "/tmp/zappy_unit_cli_XXXXXX";
+    int fd = mkstemp(path);
+    const char *cfg = "TIME_UNIT = 100\nNUMBER_OF_CLIENTS = 20\n";
+    TEST_ASSERT_TRUE(fd >= 0);
+    TEST_ASSERT_EQUAL_INT((int)strlen(cfg), (int)write(fd, cfg, strlen(cfg)));
+    close(fd);
+
+    unsetenv("ZAPPY_TIME_UNIT");
+    char *argv[] = {
+        "zappy", "-p", "4242", "-n", "team1", "-t", "13", "-c", "4", "-f", path, NULL
+    };
+    t_args args;
+    memset(&args, 0, sizeof(args));
+    args.width = 10;
+    args.height = 10;
+    args.nb_clients = 20;
+    args.time_unit = 100;
+
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_args(11, argv, &args));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, apply_runtime_config(&args));
+
+    int nb_clients = 0;
+    parse_set_nb_clients(&nb_clients);
+    unlink(path);
+
+    TEST_ASSERT_EQUAL_INT64(13, args.time_unit);
+    TEST_ASSERT_EQUAL_INT(13, parse_get_time_unit());
+    TEST_ASSERT_EQUAL_INT(4, args.nb_clients);
+    TEST_ASSERT_EQUAL_INT(4, nb_clients);
+}
+
+void test_config_file_values_apply_when_cli_omits_flags(void)
+{
+    char path[] = "/tmp/zappy_unit_cfgonly_XXXXXX";
+    int fd = mkstemp(path);
+    const char *cfg = "TIME_UNIT = 37\nNUMBER_OF_CLIENTS = 9\n";
+    TEST_ASSERT_TRUE(fd >= 0);
+    TEST_ASSERT_EQUAL_INT((int)strlen(cfg), (int)write(fd, cfg, strlen(cfg)));
+    close(fd);
+
+    unsetenv("ZAPPY_TIME_UNIT");
+    char *argv[] = {
+        "zappy", "-p", "4242", "-n", "team1", "-f", path, NULL
+    };
+    t_args args;
+    memset(&args, 0, sizeof(args));
+    args.width = 10;
+    args.height = 10;
+    args.nb_clients = 20;
+    args.time_unit = 100;
+
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_args(7, argv, &args));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, apply_runtime_config(&args));
+
+    int nb_clients = 0;
+    parse_set_nb_clients(&nb_clients);
+    unlink(path);
+
+    TEST_ASSERT_EQUAL_INT64(37, args.time_unit);
+    TEST_ASSERT_EQUAL_INT(9, args.nb_clients);
+    TEST_ASSERT_EQUAL_INT(9, nb_clients);
 }

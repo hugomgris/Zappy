@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <ctype.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #define ZAPPY_USAGE(x) do{ \
@@ -20,7 +21,7 @@
     printf("  -n <team> [<team>] [<team>] ...\tTeams that will exist\n");\
     printf("  -c <nb>\t\t\t\tNumber of clients authorized at the beginning of the game\n");\
     printf("  -t <t>\t\t\t\tTime unit divider (the greater t is, the faster the game will go)\n");\
-    printf("  -f <file>\t\t\t\tFile name of a json with the server configuration. Will override any other flag\n");\
+    printf("  -f <file>\t\t\t\tConfiguration file path (CLI flags take precedence)\n");\
     exit(x);\
 } while(0)
 
@@ -35,8 +36,12 @@ typedef struct s_args
     time_t      time_unit;
     char*       cert; /* cert for SSL */
     char*       key; /* key for SSL */
+    bool        has_time_unit;
+    bool        has_nb_clients;
+    const char* config_path;
 } t_args;
 
 int parse_args(int argc, char *argv[], t_args* args);
+int apply_runtime_config(t_args* args);
 
 #endif /* PARSE_ARG_H */

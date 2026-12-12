@@ -145,47 +145,31 @@ char* teams[] = {
 
 int main(int argc, char **argv)
 {
-    char  *time_unit_env;
-    char  *endptr;
-    long   parsed_time_unit;
-    int    nb_clients;
+    int nb_clients;
 
     /* Defaults */
     t_args args = {
-        .port     = PORT,
-        .width    = 10,
-        .height   = 10,
-        .nb_clients = 20,
-        .teams    = teams,
-        .nb_teams = 2,
-        .time_unit = 100,
-        .cert     = "certs/cert.pem",
-        .key      = "certs/key.pem",
+        .port           = PORT,
+        .width          = 10,
+        .height         = 10,
+        .nb_clients     = 20,
+        .teams          = teams,
+        .nb_teams       = 2,
+        .time_unit      = 100,
+        .cert           = "certs/cert.pem",
+        .key            = "certs/key.pem",
+        .has_time_unit  = false,
+        .has_nb_clients = false,
+        .config_path    = NULL,
     };
 
-    /* 1. CLI args (lowest priority) */
+    /* 1. Parse CLI args first */
     if (parse_args(argc, argv, &args) == ERROR)
         goto error;
 
-    /* 2. Config file overrides CLI */
-    if (parse_config("config") != ERROR)
-        args.time_unit = parse_get_time_unit();
-    else if (parse_config_defaults() == ERROR)
+    /* 2. Load config and let CLI flags override config values */
+    if (apply_runtime_config(&args) == ERROR)
         goto error;
-
-    /* 3. Environment variable (highest priority) */
-    time_unit_env = getenv("ZAPPY_TIME_UNIT");
-    if (time_unit_env && *time_unit_env)
-    {
-        errno  = 0;
-        endptr = NULL;
-        parsed_time_unit = strtol(time_unit_env, &endptr, 10);
-        if (errno == 0 && endptr != time_unit_env && *endptr == '\0' && parsed_time_unit > 0)
-            args.time_unit = (time_t)parsed_time_unit;
-    }
-
-    if (args.nb_clients > 0)
-        parse_override_nb_clients(args.nb_clients);
 
     /* Init logging first so everything that follows is captured */
     log_init();

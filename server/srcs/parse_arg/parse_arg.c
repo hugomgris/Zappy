@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <getopt.h>
 #include <parse_arg.h>
+#include "config_file.h"
 #include <error_codes.h>
 
 #define MAX_PARSED_TEAMS 16
@@ -109,6 +110,7 @@ int parse_args(int argc, char *argv[], t_args* args)
         return SUCCESS;
     }
 
+    optind = 1;
     while ((opt = getopt_long(argc, argv, "hp:x:y:n:t:c:f:", long_options, NULL)) != -1)
     {
         switch (opt)
@@ -128,14 +130,16 @@ int parse_args(int argc, char *argv[], t_args* args)
                 break;
             case 't':
                 args->time_unit = atoi(optarg);
+                args->has_time_unit = true;
                 break;
             case 'c':
                 if (m_parse_positive_int(optarg, &parsed_port) == ERROR)
                     ZAPPY_USAGE(EXIT_FAILURE);
                 args->nb_clients = parsed_port;
+                args->has_nb_clients = true;
                 break;
             case 'f':
-                // Config file - but you already loaded it
+                args->config_path = optarg;
                 break;
             case 'h':
                 ZAPPY_USAGE(EXIT_SUCCESS);
@@ -146,5 +150,52 @@ int parse_args(int argc, char *argv[], t_args* args)
     }
 
     check_params(args);
+    return SUCCESS;
+}
+
+int apply_runtime_config(t_args *args)
+{
+    const char *cfg_path;
+    char       *time_unit_env;
+    char       *endptr;
+    long        parsed_time_unit;
+
+    if (!args)
+        return ERROR;
+
+    cfg_path = (args->config_path && *args->config_path) ? args->config_path : "config";
+    if (parse_config(cfg_path) == ERROR)
+    {
+        if (args->config_path && *args->config_path)
+            return ERROR;
+        if (parse_config_defaults() == ERROR)
+            return ERROR;
+    }
+
+    /* CLI flags override config file values */
+    if (args->has_time_unit)
+        parse_override_time_unit((int)args->time_unit);
+    else
+        args->time_unit = (time_t)parse_get_time_unit();
+
+    if (args->has_nb_clients)
+        parse_override_nb_clients(args->nb_clients);
+    else
+        parse_set_nb_clients(&args->nb_clients);
+
+    /* Environment variable override (highest priority) */
+    time_unit_env = getenv("ZAPPY_TIME_UNIT");
+    if (time_unit_env && *time_unit_env)
+    {
+        errno = 0;
+        endptr = NULL;
+        parsed_time_unit = strtol(time_unit_env, &endptr, 10);
+        if (errno == 0 && endptr != time_unit_env && *endptr == '\0' && parsed_time_unit > 0)
+        {
+            args->time_unit = (time_t)parsed_time_unit;
+            parse_override_time_unit((int)parsed_time_unit);
+        }
+    }
+
     return SUCCESS;
 }
