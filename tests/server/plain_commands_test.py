@@ -94,11 +94,12 @@ def main():
         assert r == "ok", f"fork: expected 'ok', got {r!r}"
         print("  fork -> ok: OK")
 
-        # 8. unknown command -> ko
-        p1.sendall(b"does_not_exist\n")
-        r, b1 = recv_line(p1, b1)
-        assert r == "ko", f"unknown command: expected 'ko', got {r!r}"
-        print("  unknown command -> ko: OK")
+        # 8. unknown commands (including removed S6a leader commands) -> ko
+        for bad in ("does_not_exist", "claim_leader", "disband_leader"):
+            p1.sendall(f"{bad}\n".encode())
+            r, b1 = recv_line(p1, b1)
+            assert r == "ko", f"{bad}: expected 'ko', got {r!r}"
+        print("  unknown / removed leader commands -> ko: OK")
 
         # 9. split command across TCP writes
         p1.sendall(b"ava")

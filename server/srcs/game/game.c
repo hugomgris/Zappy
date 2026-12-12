@@ -90,8 +90,6 @@ static int m_command_expulse(void* _p, void* _arg);
 static int m_command_broadcast(void* _p, void* _arg);
 static int m_command_incantation(void* _p, void* _arg);
 static int m_command_fork(void* _p, void* _arg);
-static int m_command_claim_leader(void* _p, void* _arg);
-static int m_command_disband_leader(void* _p, void* _arg);
 
 static server m_server = {0};
 spawn_ctx m_ctx;
@@ -150,8 +148,6 @@ const command_message command_messages[MAX_COMMANDS] =
     {INCANTATION, "incantation"},
     {FORK, "fork"},
     {CONNECT_NBR, "connect_nbr"},
-    {CLAIM_LEADER,   "claim_leader"},
-    {DISBAND_LEADER, "disband_leader"}
 };
 
 command command_prototypes[MAX_COMMANDS] =
@@ -168,8 +164,6 @@ command command_prototypes[MAX_COMMANDS] =
     {m_command_incantation, 0}, /* This is foo, just for checking if it could happen. */
     {m_command_fork, 42},
     {m_command_connect_nbr, 0},
-    {m_command_claim_leader,   0},
-    {m_command_disband_leader, 0},
 };
 
 const inventory_strings inventory_names[] =
@@ -498,53 +492,6 @@ static void m_game_remove_player_from_tile(player *p)
     p->next_on_tile = p->prev_on_tile = NULL;
 }
 
-/* Clear the leader flag for `level` on the team identified by team_id.
- * Safe to call even if the flag is already clear.                       */
-void m_team_clear_leader_flag(int team_id, int level)
-{
-    if (team_id < 0 || team_id >= m_server.team_count)
-        return;
-    if (level < 1 || level > 8)
-        return;
-    m_server.teams[team_id].leader_flags &= (uint8_t)(~(1u << (level - 1)));
-}
-
-static void m_cleanup_stale_leaders(int64_t current_time)
-{
-    static int64_t last_cleanup = 0;
-    
-    // Run cleanup every 10 seconds
-    if (current_time - last_cleanup < 10000)
-        return;
-    last_cleanup = current_time;
-    
-    for (int team_id = 0; team_id < m_server.team_count; team_id++) {
-        for (int level = 1; level <= 8; level++) {
-            uint8_t bit = (uint8_t)(1u << (level - 1));
-            if (m_server.teams[team_id].leader_flags & bit) {
-                // Check if the leader still exists and is alive
-                int leader_exists = 0;
-                for (int i = 0; i < m_server.client_count; i++) {
-                    client *c = m_server.clients[i];
-                    if (c && c->player && 
-                        c->player->team_id == team_id && 
-                        c->player->leader_level == level &&
-                        c->player->is_leader) {  // You may need to add an is_leader flag to player struct
-                        leader_exists = 1;
-                        break;
-                    }
-                }
-                
-                if (!leader_exists) {
-                    log_msg(LOG_LEVEL_WARN, 
-                        "Stale leadership detected for team %d level %d — clearing flag\n",
-                        team_id, level);
-                    m_team_clear_leader_flag(team_id, level);
-                }
-            }
-        }
-    }
-}
 
 static void m_game_move_player(player *p, int new_x, int new_y)
 {
@@ -1229,82 +1176,6 @@ static int m_command_broadcast(void* _p, void* _arg)
     return m_player_respond(emitter, "broadcast", NULL, "ok");
 }
 
-/*
- * claim_leader  — sent by a client that wants to be rally-leader for its
- *                 current level.
- *
- * Protocol:
- *   Client → Server:  {"type":"cmd","cmd":"claim_leader"}
- *   Server → Client:  {"type":"response","cmd":"claim_leader","status":"ok"}
- *                  or {"type":"response","cmd":"claim_leader","status":"ko"}
- *
- * "ok"  → this client is the leader; flag is set in the team struct.
- * "ko"  → another leader already exists for this level; client should
- *          go into follower/MovingToRally mode immediately.
- */
-static int m_command_claim_leader(void* _p, void* _arg)
-{
-    player *p;
-    team   *t;
-    uint8_t bit;
-
-    (void)_arg;
-
-    p = (player*)_p;
-
-    if (p->team_id < 0 || p->team_id >= m_server.team_count)
-        return m_player_respond(p, "claim_leader", NULL, "ko");
-
-    t   = &m_server.teams[p->team_id];
-    bit = (uint8_t)(1u << (p->level - 1));
-
-    if (t->leader_flags & bit)
-    {
-        /* A leader already exists for this level on this team */
-        log_msg(LOG_LEVEL_INFO,
-            "claim_leader: player %d (team %s, level %d) — KO, leader already exists\n",
-            p->id, t->name, p->level);
-        return m_player_respond(p, "claim_leader", NULL, "ko");
-    }
-
-    t->leader_flags |= bit;
-    p->is_leader = 1; 
-    p->leader_level = p->level;
-    log_msg(LOG_LEVEL_INFO,
-        "claim_leader: player %d (team %s, level %d) — OK, now leader\n",
-        p->id, t->name, p->level);
-
-    return m_player_respond(p, "claim_leader", NULL, "ok");
-}
-
-/*
- * disband_leader — sent by the leader when:
- *   (a) it times out waiting for followers, or
- *   (b) the incantation resolves (success or failure) and the rally is over.
- *
- * The server simply clears the flag so the next client that calls
- * claim_leader for this level can succeed.
- *
- * Protocol:
- *   Client → Server:  {"type":"cmd","cmd":"disband_leader"}
- *   Server → Client:  {"type":"response","cmd":"disband_leader","status":"ok"}
- */
-static int m_command_disband_leader(void* _p, void* _arg)
-{
-    player *p;
-
-    (void)_arg;
-
-    p = (player*)_p;
-    m_team_clear_leader_flag(p->team_id, p->leader_level);
-    p->is_leader = 0;
-
-    log_msg(LOG_LEVEL_INFO,
-        "disband_leader: player %d team %d — clearing bit for leader_level=%d (current level=%d)\n",
-        p->id, p->team_id, p->leader_level, p->level);
-
-    return m_player_respond(p, "disband_leader", NULL, "ok");
-}
 
 /* For incantation to happen, the tile where the player is must have
  * enough items to satisfy the level requirements.
@@ -1404,13 +1275,11 @@ static int m_command_real_incantation(void* _p, void* _arg)
     /* Already leveled up!! */
     if (p->level != initial_level)
     {
-        m_team_clear_leader_flag(p->team_id, initial_level);
         return m_player_respond(p, "incantation", NULL, "ko");
     }
 
     if (m_game_check_can_incantation(p, true) == ERROR)
     {
-        m_team_clear_leader_flag(p->team_id, p->level);
         return m_player_respond(p, "incantation", NULL, "ko");
     }
 
@@ -1432,7 +1301,6 @@ static int m_command_real_incantation(void* _p, void* _arg)
         if (p2->level == initial_level)
         {
             p2->level++;
-            p2->is_leader = 0;
             log_msg(LOG_LEVEL_INFO, "player %d in team %d leveled up and is now level=%d\n",
                 p2->id, p2->team_id, p2->level);
             m_player_send_msg(p2, "event", NULL, "level_up");
@@ -1440,7 +1308,6 @@ static int m_command_real_incantation(void* _p, void* _arg)
         p2 = p2->next_on_tile;
     }
 
-    m_team_clear_leader_flag(p->team_id, initial_level);
 
     return m_player_respond(p, "incantation", NULL, "ok");
 }
@@ -1527,7 +1394,7 @@ static int m_egg_create_player(void* _egg, void* _arg)
     egg = (t_egg*)_egg;
 
     p = malloc(sizeof(player));
-    memset(p, 0, sizeof(player)); /* no garbage in is_leader, next_on_tile, ... */
+    memset(p, 0, sizeof(player)); /* no garbage in next_on_tile, ... */
     p->team_id = egg->team_id;
     p->pos.x = egg->pos.x;
     p->pos.y = egg->pos.y;
@@ -2148,11 +2015,6 @@ int game_player_die(client *c)
         return SUCCESS;
     }
 
-    log_msg(LOG_LEVEL_INFO, "Player %d died, clearing leadership flags\n", c->player->id);
-    if (c->player->is_leader) {
-        m_team_clear_leader_flag(c->player->team_id, c->player->leader_level);
-        c->player->is_leader = 0;
-    }
 
     m_game_print_players_on_tile(MAP(c->player->pos.x, c->player->pos.y));
     log_msg(LOG_LEVEL_DEBUG, "Player %d has died. '%lu', '%lu'\n", c->socket_fd,
@@ -2320,7 +2182,6 @@ int game_play()
 
     m_game_update_winner_state();
     
-    m_cleanup_stale_leaders(t_api->current_time_units);
 
     /* check if players can play and then make them play */
     if (!has_played)
