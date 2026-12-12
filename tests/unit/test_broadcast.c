@@ -90,28 +90,8 @@ void test_same_tile_returns_zero_for_all_orientations(void)
         TEST_ASSERT_EQUAL_INT(0, compute_broadcast_direction(4, 4, dir, 4, 4, 10, 10));
 }
 
-void test_current_numbering_is_clockwise_CHARACTERIZATION(void)
-{
-    /* CHARACTERIZATION TEST: it pins what the code does TODAY, not what is right.
-     * compute_broadcast_direction() numbers CLOCKWISE (1 front, 2 front-right, 3 right, ...).
-     * The subject (II.7) numbers COUNTER-CLOCKWISE (3 = left, 7 = right): the next test holds
-     * the subject's values and is ignored until S10 fixes the function and flips both.
-     * Listener at (5, 5) facing NORTH on a 10x10 map. */
-    TEST_ASSERT_EQUAL_INT(1, compute_broadcast_direction(5, 5, NORTH, 5, 4, 10, 10)); /* N  (front) */
-    TEST_ASSERT_EQUAL_INT(2, compute_broadcast_direction(5, 5, NORTH, 6, 4, 10, 10)); /* NE (front-right) */
-    TEST_ASSERT_EQUAL_INT(3, compute_broadcast_direction(5, 5, NORTH, 6, 5, 10, 10)); /* E  (right) */
-    TEST_ASSERT_EQUAL_INT(4, compute_broadcast_direction(5, 5, NORTH, 6, 6, 10, 10)); /* SE (back-right) */
-    TEST_ASSERT_EQUAL_INT(5, compute_broadcast_direction(5, 5, NORTH, 5, 6, 10, 10)); /* S  (back) */
-    TEST_ASSERT_EQUAL_INT(6, compute_broadcast_direction(5, 5, NORTH, 4, 6, 10, 10)); /* SW (back-left) */
-    TEST_ASSERT_EQUAL_INT(7, compute_broadcast_direction(5, 5, NORTH, 4, 5, 10, 10)); /* W  (left) */
-    TEST_ASSERT_EQUAL_INT(8, compute_broadcast_direction(5, 5, NORTH, 4, 4, 10, 10)); /* NW (front-left) */
-}
-
 void test_subject_numbering_is_counter_clockwise(void)
 {
-    TEST_IGNORE_MESSAGE("S10: server numbers clockwise (E=3, W=7), subject counter-clockwise (W=3, E=7). "
-        "Delete this line when compute_broadcast_direction() is fixed, then update the characterization tests.");
-
     /* Subject II.7: 1 = in front, then COUNTER-CLOCKWISE: 2 front-left, 3 left, 4 back-left,
      * 5 back, 6 back-right, 7 right, 8 front-right. Listener at (5, 5) facing NORTH. */
     TEST_ASSERT_EQUAL_INT(1, compute_broadcast_direction(5, 5, NORTH, 5, 4, 10, 10)); /* front */
@@ -124,16 +104,13 @@ void test_subject_numbering_is_counter_clockwise(void)
     TEST_ASSERT_EQUAL_INT(8, compute_broadcast_direction(5, 5, NORTH, 6, 4, 10, 10)); /* front-right */
 }
 
-void test_listener_orientation_rotates_direction_CHARACTERIZATION(void)
+void test_listener_orientation_rotates_direction(void)
 {
-    /* Same caveat as above: left/right values (7/3) follow today's clockwise numbering and flip at S10.
-     * What this test really protects is the ROTATION logic: the same emitter is front/left/back/right
-     * depending on where the listener faces.
-     * Emitter is due north of listener: (5, 3) vs (5, 5) */
+    /* Emitter is due north of listener: (5, 3) vs (5, 5) */
     TEST_ASSERT_EQUAL_INT(1, compute_broadcast_direction(5, 5, NORTH, 5, 3, 10, 10)); /* front */
-    TEST_ASSERT_EQUAL_INT(7, compute_broadcast_direction(5, 5, EAST,  5, 3, 10, 10)); /* left */
+    TEST_ASSERT_EQUAL_INT(3, compute_broadcast_direction(5, 5, EAST,  5, 3, 10, 10)); /* left */
     TEST_ASSERT_EQUAL_INT(5, compute_broadcast_direction(5, 5, SOUTH, 5, 3, 10, 10)); /* back */
-    TEST_ASSERT_EQUAL_INT(3, compute_broadcast_direction(5, 5, WEST,  5, 3, 10, 10)); /* right */
+    TEST_ASSERT_EQUAL_INT(7, compute_broadcast_direction(5, 5, WEST,  5, 3, 10, 10)); /* right */
 }
 
 void test_torus_wrap_around_takes_shortest_path(void)
@@ -184,9 +161,8 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_same_tile_returns_zero_for_all_orientations);
-    RUN_TEST(test_current_numbering_is_clockwise_CHARACTERIZATION);
     RUN_TEST(test_subject_numbering_is_counter_clockwise);
-    RUN_TEST(test_listener_orientation_rotates_direction_CHARACTERIZATION);
+    RUN_TEST(test_listener_orientation_rotates_direction);
     RUN_TEST(test_torus_wrap_around_takes_shortest_path);
     RUN_TEST(test_command_broadcast_delivers_via_link_seam_and_skips_unclaimed);
     return UNITY_END();
