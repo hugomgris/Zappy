@@ -2,12 +2,10 @@
 #include <gmock/gmock.h>
 
 #include "../srcs/protocol/Sender.hpp"
-#include "../../incs/third_party/json.hpp"
 
-using json = nlohmann::json;
 using namespace testing;
 
-class MockWebsocketClient : public WebsocketClient {
+class MockPlainClient : public PlainClient {
     public:
         MOCK_METHOD(IoResult, sendText, (const std::string& text), (override));
 };
@@ -15,8 +13,8 @@ class MockWebsocketClient : public WebsocketClient {
 class SenderTest : public Test {
     protected:
         void SetUp() override {
-            mockWs = std::make_unique<MockWebsocketClient>();
-            sender = std::make_unique<Sender>(*mockWs);
+            mockClient = std::make_unique<MockPlainClient>();
+            sender = std::make_unique<Sender>(*mockClient);
             
             okResult.status = NetStatus::Ok;
             okResult.message = "OK";
@@ -25,7 +23,7 @@ class SenderTest : public Test {
             errorResult.message = "Network error";
         }
         
-        std::unique_ptr<MockWebsocketClient> mockWs;
+        std::unique_ptr<MockPlainClient> mockClient;
         std::unique_ptr<Sender> sender;
         IoResult okResult;
         IoResult errorResult;
@@ -35,7 +33,7 @@ class SenderTest : public Test {
 
 TEST_F(SenderTest, SendVoirSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -44,14 +42,12 @@ TEST_F(SenderTest, SendVoirSendsCorrectJson) {
     Result res = sender->sendVoir();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "voir");
+    EXPECT_EQ(captured, "voir\n");
 }
 
 TEST_F(SenderTest, SendInventaireSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -60,14 +56,12 @@ TEST_F(SenderTest, SendInventaireSendsCorrectJson) {
     Result res = sender->sendInventaire();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "inventaire");
+    EXPECT_EQ(captured, "inventaire\n");
 }
 
 TEST_F(SenderTest, SendAvanceSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -76,14 +70,12 @@ TEST_F(SenderTest, SendAvanceSendsCorrectJson) {
     Result res = sender->sendAvance();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "avance");
+    EXPECT_EQ(captured, "avance\n");
 }
 
 TEST_F(SenderTest, SendDroiteSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -92,14 +84,12 @@ TEST_F(SenderTest, SendDroiteSendsCorrectJson) {
     Result res = sender->sendDroite();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "droite");
+    EXPECT_EQ(captured, "droite\n");
 }
 
 TEST_F(SenderTest, SendGaucheSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -108,14 +98,12 @@ TEST_F(SenderTest, SendGaucheSendsCorrectJson) {
     Result res = sender->sendGauche();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "gauche");
+    EXPECT_EQ(captured, "gauche\n");
 }
 
 TEST_F(SenderTest, SendPrendSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -124,15 +112,12 @@ TEST_F(SenderTest, SendPrendSendsCorrectJson) {
     Result res = sender->sendPrend("nourriture");
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "prend");
-    EXPECT_EQ(j["arg"], "nourriture");
+    EXPECT_EQ(captured, "prend nourriture\n");
 }
 
 TEST_F(SenderTest, SendPoseSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -141,15 +126,12 @@ TEST_F(SenderTest, SendPoseSendsCorrectJson) {
     Result res = sender->sendPose("linemate");
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "pose");
-    EXPECT_EQ(j["arg"], "linemate");
+    EXPECT_EQ(captured, "pose linemate\n");
 }
 
 TEST_F(SenderTest, SendBroadcastSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -158,15 +140,12 @@ TEST_F(SenderTest, SendBroadcastSendsCorrectJson) {
     Result res = sender->sendBroadcast("Hello team!");
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "broadcast");
-    EXPECT_EQ(j["arg"], "Hello team!");
+    EXPECT_EQ(captured, "broadcast Hello team!\n");
 }
 
 TEST_F(SenderTest, SendIncantationSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -175,14 +154,12 @@ TEST_F(SenderTest, SendIncantationSendsCorrectJson) {
     Result res = sender->sendIncantation();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "incantation");
+    EXPECT_EQ(captured, "incantation\n");
 }
 
 TEST_F(SenderTest, SendForkSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -191,14 +168,12 @@ TEST_F(SenderTest, SendForkSendsCorrectJson) {
     Result res = sender->sendFork();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "fork");
+    EXPECT_EQ(captured, "fork\n");
 }
 
 TEST_F(SenderTest, SendConnectNbrSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -207,14 +182,12 @@ TEST_F(SenderTest, SendConnectNbrSendsCorrectJson) {
     Result res = sender->sendConnectNbr();
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "cmd");
-    EXPECT_EQ(j["cmd"], "connect_nbr");
+    EXPECT_EQ(captured, "connect_nbr\n");
 }
 
 TEST_F(SenderTest, SendLoginSendsCorrectJson) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -223,16 +196,12 @@ TEST_F(SenderTest, SendLoginSendsCorrectJson) {
     Result res = sender->sendLogin("TeamA", "SECRET_KEY_123");
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "login");
-    EXPECT_EQ(j["key"], "SECRET_KEY_123");
-    EXPECT_EQ(j["role"], "player");
-    EXPECT_EQ(j["team-name"], "TeamA");
+    EXPECT_EQ(captured, "TeamA\n");
 }
 
 TEST_F(SenderTest, SendLoginUsesDefaultKey) {
     std::string captured;
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce([&](const std::string& text) {
             captured = text;
             return okResult;
@@ -241,17 +210,13 @@ TEST_F(SenderTest, SendLoginUsesDefaultKey) {
     Result res = sender->sendLogin("TeamB");
 
     EXPECT_TRUE(res.ok());
-    auto j = json::parse(captured);
-    EXPECT_EQ(j["type"], "login");
-    EXPECT_EQ(j["key"], "SOME_KEY");  // Default key from header
-    EXPECT_EQ(j["role"], "player");
-    EXPECT_EQ(j["team-name"], "TeamB");
+    EXPECT_EQ(captured, "TeamB\n");
 }
 
 // NETWORK ERROR HANDLING TESTS 
 
 TEST_F(SenderTest, SendVoirReturnsErrorOnNetworkFailure) {
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce(Return(errorResult));
 
     Result res = sender->sendVoir();
@@ -262,7 +227,7 @@ TEST_F(SenderTest, SendVoirReturnsErrorOnNetworkFailure) {
 }
 
 TEST_F(SenderTest, SendInventaireReturnsErrorOnNetworkFailure) {
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce(Return(errorResult));
 
     Result res = sender->sendInventaire();
@@ -272,7 +237,7 @@ TEST_F(SenderTest, SendInventaireReturnsErrorOnNetworkFailure) {
 }
 
 TEST_F(SenderTest, SendAvanceReturnsErrorOnNetworkFailure) {
-    EXPECT_CALL(*mockWs, sendText(_))
+    EXPECT_CALL(*mockClient, sendText(_))
         .WillOnce(Return(errorResult));
 
     Result res = sender->sendAvance();

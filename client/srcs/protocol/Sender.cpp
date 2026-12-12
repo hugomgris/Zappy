@@ -1,164 +1,48 @@
 #include "Sender.hpp"
 #include "../helpers/Logger.hpp"
-#include "../../incs/third_party/json.hpp"
 
-using json = nlohmann::json;
+#include <algorithm>
+#include <vector>
 
-Sender::Sender(WebsocketClient& ws) : _ws(ws) {}
+Sender::Sender(PlainClient& client) : _client(client) {}
 
-// helper
-Result Sender::sendObject(const std::string& dump) {
-	IoResult res = _ws.sendText(dump);
+Result Sender::sendLine(const std::string& line) {
+	IoResult res = _client.sendText(line + "\n");
 	if (res.status != NetStatus::Ok)
 		return Result::failure(ErrorCode::NetworkError, res.message);
 	return Result::success();
 }
 
-// cmd handlers
 Result Sender::sendLogin(const std::string& teamName, const std::string& key) {
-	json login = {
-		{"type", "login"},
-		{"key", key.c_str()},
-		{"role", "player"},
-		{"team-name", teamName.c_str()},
-	};
-
-	return sendObject(login.dump());
+	(void)key;
+	return sendLine(teamName);
 }
 
-Result Sender::sendVoir() {
-	json voir = {
-		{"type", "cmd"},
-		{"cmd", "voir"}
-	};
+Result Sender::sendVoir() { return sendLine("voir"); }
+Result Sender::sendInventaire() { return sendLine("inventaire"); }
+Result Sender::sendAvance() { return sendLine("avance"); }
+Result Sender::sendDroite() { return sendLine("droite"); }
+Result Sender::sendGauche() { return sendLine("gauche"); }
+Result Sender::sendPrend(const std::string& resource) { return sendLine("prend " + resource); }
+Result Sender::sendPose(const std::string& resource) { return sendLine("pose " + resource); }
+Result Sender::sendBroadcast(const std::string& msg) { return sendLine("broadcast " + msg); }
+Result Sender::sendIncantation() { return sendLine("incantation"); }
+Result Sender::sendFork() { return sendLine("fork"); }
+Result Sender::sendConnectNbr() { return sendLine("connect_nbr"); }
 
-	return sendObject(voir.dump());
-}
-
-Result Sender::sendInventaire() {
-	json inventaire = {
-		{"type", "cmd"},
-		{"cmd", "inventaire"}
-	};
-
-	return sendObject(inventaire.dump());
-}
-		
-Result Sender::sendAvance() {
-	json avance = {
-		{"type", "cmd"},
-		{"cmd", "avance"}
-	};
-
-	return sendObject(avance.dump());
-}
-
-Result Sender::sendDroite() {
-	json droite = {
-		{"type", "cmd"},
-		{"cmd", "droite"}
-	};
-
-	return sendObject(droite.dump());
-}
-
-Result Sender::sendGauche() {
-	json gauche = {
-		{"type", "cmd"},
-		{"cmd", "gauche"}
-	};
-
-	return sendObject(gauche.dump());
-}
-
-Result Sender::sendPrend(const std::string& resource) {
-	json prend = {
-		{"type", "cmd"},
-		{"cmd", "prend"},
-		{"arg", resource.c_str()}
-	};
-
-	return sendObject(prend.dump());
-}
-
-Result Sender::sendPose(const std::string& resource) {
-	json pose = {
-		{"type", "cmd"},
-		{"cmd", "pose"},
-		{"arg", resource.c_str()}
-	};
-
-	return sendObject(pose.dump());
-}
-
-Result Sender::sendBroadcast(const std::string& msg) {
-	json broadcast = {
-		{"type", "cmd"},
-		{"cmd", "broadcast"},
-		{"arg", msg.c_str()}
-	};
-
-	return sendObject(broadcast.dump());
-}
-
-Result Sender::sendIncantation() {
-	json incantation = {
-		{"type", "cmd"},
-		{"cmd", "incantation"}
-	};
-
-	return sendObject(incantation.dump());
-}
-
-Result Sender::sendFork() {
-	json fork = {
-		{"type", "cmd"},
-		{"cmd", "fork"}
-	};
-
-	return sendObject(fork.dump());
-}
-
-Result Sender::sendConnectNbr() {
-	json connect = {
-		{"type", "cmd"},
-		{"cmd", "connect_nbr"}
-	};
-
-	return sendObject(connect.dump());
-}
-
-Result Sender::sendClaimLeader() {
-	json j = {
-		{"type", "cmd"},
-		{"cmd", "claim_leader"}
-	};
-	return sendObject(j.dump());
-}
-
-Result Sender::sendDisbandLeader() {
-	json j = {
-		{"type", "cmd"},
-		{"cmd", "disband_leader"}
-	};
-	return sendObject(j.dump());
-}
-
-// res tracking
 void Sender::expect(const std::string& cmd,
 		std::function<void(const ServerMessage&)> callback) {
 	if (!callback) {
 		Logger::warn("Sender::expect: null callback provided for command: " + cmd);
 		return;
 	}
-	
+
 	PendingCommand command;
 	command.cmd = cmd;
 	command.callback = callback;
 	command.sentAt = std::chrono::steady_clock::now();
-	
-	_pending.push_back(command);
 
+	_pending.push_back(command);
 	Logger::debug("Sender: expectResponse for command: " + cmd);
 }
 
@@ -166,31 +50,39 @@ void Sender::processResponse(const ServerMessage& msg) {
 	if (msg.type != MsgType::Response)
 		return;
 
-	std::string lookupKey = msg.cmd;
-	if (!msg.arg.empty() && (msg.cmd == "prend" || msg.cmd == "pose"))
-		lookupKey += " " + msg.arg;
-
 	if (msg.status == "in_progress" && msg.cmd == "incantation") {
-		Logger::debug("Sender: incantation in_progress, forwarding but keeping pending");		
+		Logger::debug("Sender: incantation in_progress, forwarding but keeping pending");
 		auto it = std::find_if(_pending.begin(), _pending.end(),
-			[](const PendingCommand& p) { return p.cmd == "incantation";});
+			[](const PendingCommand& p) { return p.cmd == "incantation"; });
 		if (it != _pending.end() && it->callback) {
 			it->callback(msg);
 		}
 		return;
 	}
 
-	auto it = std::find_if(_pending.begin(), _pending.end(),
-		[&](const PendingCommand& p) { return p.cmd == lookupKey; });
+	auto it = _pending.end();
+	if (!msg.cmd.empty()) {
+		std::string lookupKey = msg.cmd;
+		if (!msg.arg.empty() && (msg.cmd == "prend" || msg.cmd == "pose"))
+			lookupKey += " " + msg.arg;
+
+		it = std::find_if(_pending.begin(), _pending.end(),
+			[&](const PendingCommand& p) { return p.cmd == lookupKey; });
+	} else if (!_pending.empty()) {
+		// Plain-text ok/ko replies do not echo the command name: match FIFO.
+		it = _pending.begin();
+	}
 
 	if (it != _pending.end()) {
-		if (it->callback) {
-			it->callback(msg);
-		}
+		auto cb = it->callback;
+		std::string matched = it->cmd;
 		_pending.erase(it);
-		Logger::debug("Sender: matched pending '" + lookupKey + "'");
+		if (cb) {
+			cb(msg);
+		}
+		Logger::debug("Sender: matched pending '" + matched + "'");
 	} else {
-		Logger::warn("Sender: no pending command for key='" + lookupKey + "' (msg.cmd='" + msg.cmd + "')");
+		Logger::warn("Sender: no pending command for msg.cmd='" + msg.cmd + "' status='" + msg.status + "'");
 	}
 }
 
@@ -221,8 +113,6 @@ void Sender::checkTimeouts(int timeoutMs) {
 	}
 }
 
-// Cancels all pending commands, firing error callbacks so callers
-// (e.g. Behavior) can reset their _commandInFlight flag and not deadlock.
 void Sender::cancelAll() {
 	std::vector<std::pair<std::string, std::function<void(const ServerMessage&)>>> cancelled;
 

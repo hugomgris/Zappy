@@ -44,6 +44,7 @@ class Behavior {
 		bool						_pendingLevelUp = false;
 
 		bool						_isLeader = false;
+		int							_leaderNonce = 0;
 		bool						_isMovingToRally = false;
 		bool						_isRallying = false;
 		int							_rallyLevel = 0;
