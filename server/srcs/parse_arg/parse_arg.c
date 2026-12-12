@@ -72,6 +72,24 @@ void check_params(t_args* args)
         fprintf(stderr, "Port must be lower than 65535\n");
         exit(EXIT_FAILURE);
     }
+    if (args->wss_port > 0)
+    {
+        if ((args->wss_port < 1024) && geteuid())
+        {
+            fprintf(stderr, "WSS port must be higher than 1024 or process must be launched as root.\n");
+            exit(EXIT_FAILURE);
+        }
+        if (args->wss_port > 65535)
+        {
+            fprintf(stderr, "WSS port must be lower than 65535\n");
+            exit(EXIT_FAILURE);
+        }
+        if (args->wss_port == args->port)
+        {
+            fprintf(stderr, "WSS port must differ from plain-text port\n");
+            exit(EXIT_FAILURE);
+        }
+    }
     if (args->width < 10 || args->height < 10)
     {
         fprintf(stderr, "Width and height must be greater than 9\n");
@@ -97,6 +115,7 @@ int parse_args(int argc, char *argv[], t_args* args)
     static struct option long_options[] = {
         {"help", no_argument, 0, 'h'},
         {"file", required_argument, 0, 'f'},
+        {"wss-port", required_argument, 0, 1000},
         {0, 0, 0, 0}
     };
 
@@ -140,6 +159,11 @@ int parse_args(int argc, char *argv[], t_args* args)
                 break;
             case 'f':
                 args->config_path = optarg;
+                break;
+            case 1000:
+                if (m_parse_positive_int(optarg, &parsed_port) == ERROR)
+                    ZAPPY_USAGE(EXIT_FAILURE);
+                args->wss_port = parsed_port;
                 break;
             case 'h':
                 ZAPPY_USAGE(EXIT_SUCCESS);

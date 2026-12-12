@@ -4,7 +4,7 @@
 #define SERVER_H
 
 int server_select();
-int init_server(int port, char* cert, char* key);
+int init_server(int plain_port, int wss_port, char* cert, char* key);
 void cleanup_server();
 
 int server_send(int fd, char *msg);

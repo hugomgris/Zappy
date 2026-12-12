@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="zappy_s5b_") as tmpdir:
     stdout_log = tmp / "stdout.txt"
     with stdout_log.open("w", encoding="utf-8") as out_fp:
         proc = subprocess.Popen(
-            [str(SERVER_BIN), "-p", str(PORT), "-x", "10", "-y", "10", "-n", "team1", "-t", "25"],
+            [str(SERVER_BIN), "-p", str(PORT + 1), "--wss-port", str(PORT), "-x", "10", "-y", "10", "-n", "team1", "-t", "25"],
             cwd=str(tmp),
             stdout=out_fp,
             stderr=subprocess.STDOUT,
