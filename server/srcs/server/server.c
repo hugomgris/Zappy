@@ -123,7 +123,8 @@ typedef enum
 {
     PLAIN_STATE_NONE = 0,
     PLAIN_STATE_AWAIT_TEAM,
-    PLAIN_STATE_PLAYER
+    PLAIN_STATE_PLAYER,
+    PLAIN_STATE_GRAPHIC
 } plain_state_t;
 
 static int          m_sock_server = -1;
@@ -304,7 +305,7 @@ void m_server_notify_observers(int fd, cJSON *notification)
     for (i = 0; observers[i]; i++)
     {
         o = observers[i];
-        if (!o) continue;
+        if (!o || o->is_graphic) continue;
         conn_send(o->socket_fd, msg, strlen(msg));
         log_msg(LOG_LEVEL_TRACE,
             "[SERVER][OBS_NOTIFY] observer_fd=%d player_fd=%d\n",
@@ -331,7 +332,7 @@ void server_notify_observers_broadcast(cJSON *notification)
     for (i = 0; observers[i]; i++)
     {
         o = observers[i];
-        if (!o) continue;
+        if (!o || o->is_graphic) continue;
         conn_send(o->socket_fd, msg, strlen(msg));
     }
     free(msg);
@@ -920,6 +921,20 @@ static int m_handle_plain_line(int fd, char *line)
 
     if (m_plain_states[fd] == PLAIN_STATE_AWAIT_TEAM)
     {
+        if (strcmp(line, "GRAPHIC") == 0)
+        {
+            log_auth_attempt(fd, "plain-graphic", NULL);
+            if (game_register_graphic(fd) == ERROR)
+            {
+                log_auth_fail(fd, "game_register_graphic failed");
+                conn_send(fd, "ko\n", 3);
+                return ERROR;
+            }
+            m_plain_states[fd] = PLAIN_STATE_GRAPHIC;
+            log_auth_ok(fd, "plain-graphic", NULL);
+            log_observer_connect(fd);
+            return SUCCESS;
+        }
         log_auth_attempt(fd, "plain-player", line);
         if (game_register_player(fd, line) == ERROR)
         {
@@ -937,6 +952,12 @@ static int m_handle_plain_line(int fd, char *line)
         m_plain_states[fd] = PLAIN_STATE_PLAYER;
         log_auth_ok(fd, "plain-player", line);
         return SUCCESS;
+    }
+
+    if (m_plain_states[fd] == PLAIN_STATE_GRAPHIC)
+    {
+        log_net_recv(fd, line);
+        return game_execute_gfx_command(fd, line);
     }
 
     char *space = strchr(line, ' ');

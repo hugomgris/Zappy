@@ -183,4 +183,11 @@ assert_alive
 stop_server
 echo "PASS"
 
+echo "=== 12. S7a RFC 4242 GRAPHIC handshake, dump, queries & ppo (gfx_handshake_ppo_test.py) ==="
+start_server
+ZAPPY_TEST_PORT="$PORT" ZAPPY_PLAIN_PORT="$PLAIN_PORT" python3 "$SCRIPT_DIR/gfx_handshake_ppo_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="

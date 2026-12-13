@@ -30,6 +30,7 @@ typedef struct s_egg
 {
     list_item_t l;
     int id;
+    int player_id;
     int team_id;
     position pos;
     direction dir;
@@ -130,6 +131,99 @@ static int m_player_send_json(const player *p, void *json)
     if (fd < 0)
         return SUCCESS;
     return server_send_json(fd, json);
+}
+
+static inline int m_dir_to_rfc(direction dir)
+{
+    return ((int)dir) + 1;
+}
+
+static void m_gfx_notify_all(const char *line)
+{
+    int i;
+
+    if (!m_server.observers || !line)
+        return;
+    for (i = 0; m_server.observers[i]; i++)
+    {
+        observer *obs = m_server.observers[i];
+        if (obs && obs->is_graphic && obs->socket_fd >= 0)
+            server_send(obs->socket_fd, (char *)line);
+    }
+}
+
+static void m_gfx_send_ppo_to(int fd, const player *p)
+{
+    char buf[96];
+
+    if (!p || fd < 0)
+        return;
+    snprintf(buf, sizeof(buf), "ppo #%d %d %d %d\n",
+        p->id, p->pos.x, p->pos.y, m_dir_to_rfc(p->dir));
+    server_send(fd, buf);
+}
+
+static void m_gfx_notify_ppo(const player *p)
+{
+    char buf[96];
+
+    if (!p || p->to_be_claimed)
+        return;
+    snprintf(buf, sizeof(buf), "ppo #%d %d %d %d\n",
+        p->id, p->pos.x, p->pos.y, m_dir_to_rfc(p->dir));
+    m_gfx_notify_all(buf);
+}
+
+static void m_gfx_send_bct_to(int fd, int x, int y)
+{
+    char  buf[160];
+    tile *t;
+
+    if (fd < 0 || x < 0 || x >= m_server.map_x || y < 0 || y >= m_server.map_y)
+        return;
+    t = MAP(x, y);
+    snprintf(buf, sizeof(buf), "bct %d %d %d %d %d %d %d %d %d\n",
+        x, y,
+        t->items.nourriture, t->items.linemate, t->items.deraumere,
+        t->items.sibur, t->items.mendiane, t->items.phiras, t->items.thystame);
+    server_send(fd, buf);
+}
+
+static void m_gfx_send_mct_to(int fd)
+{
+    int x;
+    int y;
+
+    for (y = 0; y < m_server.map_y; y++)
+    {
+        for (x = 0; x < m_server.map_x; x++)
+            m_gfx_send_bct_to(fd, x, y);
+    }
+}
+
+static void m_gfx_send_tna_to(int fd)
+{
+    char buf[160];
+    int  i;
+
+    for (i = 0; i < m_server.team_count; i++)
+    {
+        snprintf(buf, sizeof(buf), "tna %s\n", m_server.teams[i].name);
+        server_send(fd, buf);
+    }
+}
+
+static void m_gfx_send_pin_to(int fd, const player *p)
+{
+    char buf[192];
+
+    if (!p || fd < 0)
+        return;
+    snprintf(buf, sizeof(buf), "pin #%d %d %d %d %d %d %d %d %d %d\n",
+        p->id, p->pos.x, p->pos.y,
+        p->inv.nourriture, p->inv.linemate, p->inv.deraumere,
+        p->inv.sibur, p->inv.mendiane, p->inv.phiras, p->inv.thystame);
+    server_send(fd, buf);
 }
 t_egg* m_eggs = NULL;
 int m_egg_count = 0;
@@ -1086,6 +1180,7 @@ static int m_command_expulse(void* _p, void* _arg)
         dir_string = direction_table[it->dir][from_dir];
 
         m_game_move_player(it, new_x, new_y);
+        m_gfx_notify_ppo(it);
         m_player_respond(it, "deplacement", NULL, (char*)dir_string);
     }
 
@@ -1406,6 +1501,8 @@ static int m_egg_create_player(void* _egg, void* _arg)
     p->start_time = time_api_get_local()->current_time_units;
 
     p->to_be_claimed = true;
+    p->egg_id = egg->id;
+    p->parent_player_id = egg->player_id;
 
     m_game_add_player_to_tile(MAP(egg->pos.x, egg->pos.y), p);
 
@@ -1440,6 +1537,7 @@ static int m_command_fork(void* _p, void* _arg)
     egg = malloc(sizeof(t_egg));
 
     egg->id = m_egg_count++;
+    egg->player_id = p->id;
     egg->team_id = p->team_id;
     egg->pos.x = p->pos.x;
     egg->pos.y = p->pos.y;
@@ -1552,7 +1650,7 @@ static void m_game_update_winner_state(void)
     {
         for (i = 0; m_server.observers[i]; i++)
         {
-            if (m_server.observers[i]->socket_fd >= 0)
+            if (!m_server.observers[i]->is_graphic && m_server.observers[i]->socket_fd >= 0)
                 server_send(m_server.observers[i]->socket_fd, json_msg);
         }
     }
@@ -1588,6 +1686,7 @@ static int m_command_droite(void* _p, void* _arg)
             break;
     }
 
+    m_gfx_notify_ppo(p);
     ret = m_player_respond(p, "droite", arg, "ok");
 
     return ret;
@@ -1617,6 +1716,7 @@ static int m_command_gauche(void* _p, void* _arg)
             break;
     }
 
+    m_gfx_notify_ppo(p);
     ret = m_player_respond(p, "gauche", arg, "ok");
 
     return ret;
@@ -1651,6 +1751,7 @@ static int m_command_avance(void* _p, void* _arg)
     
     log_msg(LOG_LEVEL_INFO, "Player %d moved to (%d,%d)\n", p->id, new_x, new_y);
  
+    m_gfx_notify_ppo(p);
     ret = m_player_respond(p, "avance", arg, "ok");
 
     return ret;
@@ -1778,6 +1879,222 @@ int game_register_observer(int fd)
 
     m_send_map_observer(o, NULL);
     log_msg(LOG_LEVEL_DEBUG, "Registered observer %d\n", fd);
+    return SUCCESS;
+}
+
+static void m_send_initial_graphic_dump(int fd)
+{
+    char      buf[192];
+    time_api *t_api = time_api_get_local();
+    int       i;
+    t_egg    *egg;
+
+    snprintf(buf, sizeof(buf), "msz %d %d\n", m_server.map_x, m_server.map_y);
+    server_send(fd, buf);
+
+    snprintf(buf, sizeof(buf), "sgt %d\n", t_api ? t_api->t : 100);
+    server_send(fd, buf);
+
+    m_gfx_send_mct_to(fd);
+    m_gfx_send_tna_to(fd);
+
+    for (i = 0; i < m_server.client_count; i++)
+    {
+        client *c = m_server.clients[i];
+        player *p = c ? c->player : NULL;
+        if (!p || p->to_be_claimed)
+            continue;
+        snprintf(buf, sizeof(buf), "pnw #%d %d %d %d %d %s\n",
+            p->id, p->pos.x, p->pos.y, m_dir_to_rfc(p->dir),
+            p->level, m_server.teams[p->team_id].name);
+        server_send(fd, buf);
+    }
+
+    for (egg = FT_LIST_GET_FIRST(&m_eggs); egg; egg = FT_LIST_GET_NEXT(&m_eggs, egg))
+    {
+        snprintf(buf, sizeof(buf), "enw #%d #%d %d %d\n",
+            egg->id, egg->player_id, egg->pos.x, egg->pos.y);
+        server_send(fd, buf);
+    }
+    for (i = 0; i < m_server.client_count; i++)
+    {
+        client *c = m_server.clients[i];
+        player *p = c ? c->player : NULL;
+        if (!p || !p->to_be_claimed)
+            continue;
+        snprintf(buf, sizeof(buf), "enw #%d #%d %d %d\n",
+            p->egg_id, p->parent_player_id, p->pos.x, p->pos.y);
+        server_send(fd, buf);
+    }
+}
+
+int game_register_graphic(int fd)
+{
+    observer  *o;
+    observer **new_observers;
+    int        count = 0;
+
+    o = malloc(sizeof(observer));
+    if (!o)
+        return ERROR;
+    memset(o, 0, sizeof(observer));
+    o->socket_fd  = fd;
+    o->is_graphic = true;
+
+    if (m_server.observers)
+    {
+        while (m_server.observers[count])
+            count++;
+    }
+
+    new_observers = realloc(m_server.observers, sizeof(observer *) * (count + 2));
+    if (!new_observers)
+    {
+        free(o);
+        return ERROR;
+    }
+
+    m_server.observers = new_observers;
+    m_server.observers[count]     = o;
+    m_server.observers[count + 1] = NULL;
+
+    m_send_initial_graphic_dump(fd);
+    log_msg(LOG_LEVEL_INFO, "Registered RFC 4242 GRAPHIC observer fd=%d\n", fd);
+    return SUCCESS;
+}
+
+static bool m_parse_strict_int(const char *s, int *out)
+{
+    char *end = NULL;
+    long  v;
+
+    if (!s || *s == '\0')
+        return false;
+    v = strtol(s, &end, 10);
+    if (end == s || *end != '\0' || v < INT_MIN || v > INT_MAX)
+        return false;
+    *out = (int)v;
+    return true;
+}
+
+static player *m_find_active_player_arg(const char *arg)
+{
+    int     pid;
+    client *c = NULL;
+
+    if (!arg || arg[0] != '#')
+        return NULL;
+    if (!m_parse_strict_int(arg + 1, &pid) || pid <= 0)
+        return NULL;
+    if (m_game_get_client_from_player_id(pid, &c) != SUCCESS || !c || !c->player)
+        return NULL;
+    if (c->player->to_be_claimed)
+        return NULL;
+    return c->player;
+}
+
+int game_execute_gfx_command(int fd, char *line)
+{
+    char  buf[96];
+    char *space;
+    char *cmd;
+    char *arg = NULL;
+
+    if (!line || *line == '\0')
+    {
+        server_send(fd, "suc\n");
+        return SUCCESS;
+    }
+
+    cmd   = line;
+    space = strchr(line, ' ');
+    if (space)
+    {
+        *space = '\0';
+        arg    = space + 1;
+    }
+
+    if (strcmp(cmd, "msz") == 0)
+    {
+        if (arg != NULL) { server_send(fd, "sbp\n"); return SUCCESS; }
+        snprintf(buf, sizeof(buf), "msz %d %d\n", m_server.map_x, m_server.map_y);
+        server_send(fd, buf);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "bct") == 0)
+    {
+        int   x, y;
+        char *sp2;
+        if (!arg) { server_send(fd, "sbp\n"); return SUCCESS; }
+        sp2 = strchr(arg, ' ');
+        if (!sp2) { server_send(fd, "sbp\n"); return SUCCESS; }
+        *sp2 = '\0';
+        if (!m_parse_strict_int(arg, &x) || !m_parse_strict_int(sp2 + 1, &y) ||
+            x < 0 || x >= m_server.map_x || y < 0 || y >= m_server.map_y)
+        {
+            server_send(fd, "sbp\n");
+            return SUCCESS;
+        }
+        m_gfx_send_bct_to(fd, x, y);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "mct") == 0)
+    {
+        if (arg != NULL) { server_send(fd, "sbp\n"); return SUCCESS; }
+        m_gfx_send_mct_to(fd);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "tna") == 0)
+    {
+        if (arg != NULL) { server_send(fd, "sbp\n"); return SUCCESS; }
+        m_gfx_send_tna_to(fd);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "ppo") == 0)
+    {
+        player *p = m_find_active_player_arg(arg);
+        if (!p) { server_send(fd, "sbp\n"); return SUCCESS; }
+        m_gfx_send_ppo_to(fd, p);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "plv") == 0)
+    {
+        player *p = m_find_active_player_arg(arg);
+        if (!p) { server_send(fd, "sbp\n"); return SUCCESS; }
+        snprintf(buf, sizeof(buf), "plv #%d %d\n", p->id, p->level);
+        server_send(fd, buf);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "pin") == 0)
+    {
+        player *p = m_find_active_player_arg(arg);
+        if (!p) { server_send(fd, "sbp\n"); return SUCCESS; }
+        m_gfx_send_pin_to(fd, p);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "sgt") == 0)
+    {
+        time_api *t_api = time_api_get_local();
+        if (arg != NULL) { server_send(fd, "sbp\n"); return SUCCESS; }
+        snprintf(buf, sizeof(buf), "sgt %d\n", t_api ? t_api->t : 100);
+        server_send(fd, buf);
+        return SUCCESS;
+    }
+    if (strcmp(cmd, "sst") == 0)
+    {
+        int new_t;
+        if (!m_parse_strict_int(arg, &new_t) || new_t <= 0)
+        {
+            server_send(fd, "sbp\n");
+            return SUCCESS;
+        }
+        time_api_update_t(NULL, new_t);
+        snprintf(buf, sizeof(buf), "sst %d\n", new_t);
+        server_send(fd, buf);
+        return SUCCESS;
+    }
+
+    server_send(fd, "suc\n");
     return SUCCESS;
 }
 

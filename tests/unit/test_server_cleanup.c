@@ -77,6 +77,9 @@ void ssl_table_free(void) {}
 
 #include "../../server/srcs/server/conn.c"
 #include "../../server/srcs/server/line_buf.c"
+int game_register_graphic(int fd) { (void)fd; return 0; }
+int game_execute_gfx_command(int fd, char *line) { (void)fd; (void)line; return 0; }
+
 #include "../../server/srcs/server/server.c"
 
 void setUp(void)
