@@ -269,3 +269,5 @@ int main(void)
     RUN_TEST(test_team_bookkeeping_follows_player_ids_through_an_egg_claim);
     return UNITY_END();
 }
+
+conn_kind_t conn_get_kind(int fd) { (void)fd; return CONN_KIND_WSS; }

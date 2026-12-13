@@ -167,3 +167,5 @@ int main(void)
     RUN_TEST(test_command_broadcast_delivers_via_link_seam_and_skips_unclaimed);
     return UNITY_END();
 }
+
+conn_kind_t conn_get_kind(int fd) { (void)fd; return CONN_KIND_WSS; }

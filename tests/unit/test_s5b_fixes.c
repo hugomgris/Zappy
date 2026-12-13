@@ -205,3 +205,5 @@ int main(void)
     RUN_TEST(test_prend_pose_and_failed_incantation_emit_no_stdout_or_warn_logs);
     return UNITY_END();
 }
+
+conn_kind_t conn_get_kind(int fd) { (void)fd; return CONN_KIND_WSS; }

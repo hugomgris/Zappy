@@ -11,7 +11,7 @@ export ZAPPY_EASY_ASCENSION=0
 # Cleanup function to kill the server when the script exits
 cleanup() {
     echo "Cleaning up..."
-    pkill -f "./zappy -p 8674" || true
+    pkill -f "./zappy -p 8675" || true
 }
 trap cleanup EXIT
 
@@ -30,15 +30,15 @@ make -C "$ROOT_DIR/client"
 
 echo "=== Running Clients ==="
 for i in {1..15}; do
-    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-team1-${i}]---[teams=2][clients=15][fork=NO].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8675 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-team1-${i}]---[teams=2][clients=15][fork=NO].txt" &
     sleep 0.5
 done
 
 for i in {1..14}; do
-    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team2 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-team2-${i}]---[teams=2][clients=15][fork=NO].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8675 -n team2 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-team2-${i}]---[teams=2][clients=15][fork=NO].txt" &
     sleep 0.5
 done
-"$ROOT_DIR/client/client" -h localhost -p 8674 -n team2 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-team2-15]---[teams=2][clients=15][fork=NO].txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8675 -n team2 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-team2-15]---[teams=2][clients=15][fork=NO].txt" &
 
 echo "=== Running server/run.sh ==="
 (cd "$ROOT_DIR/server" && ./run.sh)

@@ -11,7 +11,7 @@ export ZAPPY_EASY_ASCENSION=1
 # Cleanup function to kill the server when the script exits
 cleanup() {
     echo "Cleaning up..."
-    pkill -f "./zappy -p 8674" || true
+    pkill -f "./zappy -p 8675" || true
 }
 trap cleanup EXIT
 
@@ -29,7 +29,7 @@ echo "=== Building Client ==="
 make -C "$ROOT_DIR/client"
 
 echo "=== Running Client ==="
-"$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 2> "$ROOT_DIR/logs/client_log_easy_probe_single_client.txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8675 -n team1 2> "$ROOT_DIR/logs/client_log_easy_probe_single_client.txt" &
 
 echo "=== Clients launched ==="
 

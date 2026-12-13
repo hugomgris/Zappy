@@ -11,6 +11,7 @@
 #include "game_structs.h"
 #include "../time_api/time_api.h"
 #include "../server/server.h"/* not liking it*/
+#include "../server/conn.h"
 #include "../log/log.h"
 #include "../parse_arg/config_file.h"
 
@@ -1519,6 +1520,11 @@ static int m_command_incantation(void* _p, void* _arg)
         p->level++;
         log_msg(LOG_LEVEL_INFO, "player %d in team %d leveled up and is now level=%d\n",
             p->id, p->team_id, p->level);
+        {
+            char plv_buf[64];
+            snprintf(plv_buf, sizeof(plv_buf), "plv #%d %d\n", p->id, p->level);
+            m_gfx_notify_all(plv_buf);
+        }
         m_player_send_msg(p, "event", NULL, "level_up");
         return m_player_respond(p, "incantation", NULL, "ok");
     }
@@ -1759,11 +1765,11 @@ static void m_game_update_winner_state(void)
     
     json_msg = cJSON_PrintUnformatted(end_notification);
     
-    // Send to all players
+    // Send JSON game_end only to WSS player clients
     for (i = 0; i < m_server.client_count; i++)
     {
         c = m_server.clients[i];
-        if (c && c->socket_fd >= 0)
+        if (c && c->socket_fd >= 0 && conn_get_kind(c->socket_fd) == CONN_KIND_WSS)
         {
             server_send(c->socket_fd, json_msg);
         }
@@ -1788,9 +1794,12 @@ static void m_game_update_winner_state(void)
     free(json_msg);
     cJSON_Delete(end_notification);
     
-    // Pause the game so there is no more time progression
-    time_api_pause(NULL);
-    log_msg(LOG_LEVEL_INFO, "Game paused due to victory condition\n");
+    log_msg(LOG_LEVEL_INFO, "Victory notifications queued — signaling main loop to exit\n");
+}
+
+int game_has_winner(void)
+{
+    return m_winner_team_id >= 0;
 }
 static int m_command_droite(void* _p, void* _arg)
 {

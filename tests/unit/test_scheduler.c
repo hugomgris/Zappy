@@ -232,3 +232,5 @@ int main(void)
     RUN_TEST(test_incantation_shifts_subsequent_queued_commands_by_incantation_time);
     return UNITY_END();
 }
+
+conn_kind_t conn_get_kind(int fd) { (void)fd; return CONN_KIND_WSS; }
