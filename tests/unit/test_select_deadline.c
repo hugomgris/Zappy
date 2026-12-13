@@ -150,3 +150,5 @@ int main(void)
     RUN_TEST(test_game_next_deadline_picks_earliest_across_all_queues);
     return UNITY_END();
 }
+
+conn_kind_t conn_get_kind(int fd) { (void)fd; return CONN_KIND_WSS; }

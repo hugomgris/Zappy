@@ -247,7 +247,7 @@ int time_api_schedule_client_event(time_api *_api, event_buffer *buffer, int del
 
     if (buffer->count >= MAX_EVENTS)
     {
-        log_msg(LOG_LEVEL_WARN,
+        log_msg(LOG_LEVEL_DEBUG,
             "[TIME][EVT] Buffer full! count=%d max=%d — event dropped\n",
             buffer->count, MAX_EVENTS);
         return -1;

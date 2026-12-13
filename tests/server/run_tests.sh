@@ -204,4 +204,11 @@ assert_alive
 stop_server
 echo "PASS"
 
+echo "=== 15. Clean victory exit & dual-channel end notifications (win_exit_test.py) ==="
+ZAPPY_EASY_ASCENSION=1 start_server
+ZAPPY_SERVER_PID="$SRV_PID" ZAPPY_PLAIN_PORT="$PLAIN_PORT" ZAPPY_WSS_PORT="$PORT" python3 "$SCRIPT_DIR/win_exit_test.py"
+wait "$SRV_PID" 2>/dev/null || true
+SRV_PID=""
+echo "PASS"
+
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="

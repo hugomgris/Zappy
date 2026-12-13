@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 int game_play();
+int game_has_winner(void);
 uint64_t game_next_deadline(void);
 int game_init(int width, int height, char **teams, int nb_teams);
 void game_clean();

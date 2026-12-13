@@ -101,13 +101,18 @@ int main_loop(void)
             log_msg(LOG_LEVEL_ERROR, "[MAIN_LOOP] game_play() returned ERROR — exiting loop\n");
             break;
         }
+        if (game_has_winner())
+        {
+            log_msg(LOG_LEVEL_INFO, "[MAIN_LOOP] Victory reached — exiting main loop cleanly\n");
+            break;
+        }
 
         {
             time_api_update(NULL);
             final_time_units = time_get_current_time_units(NULL);
             time_to_play     = final_time_units - initial_time_units;
 
-            if ((time_to_select + time_to_play) > 2)
+            if (time_to_play > 2)
             {
                 log_msg(LOG_LEVEL_WARN,
                     "[MAIN_LOOP] Server exhausted — may lose events. "
@@ -130,9 +135,9 @@ int main_loop(void)
 
     log_msg(LOG_LEVEL_INFO, "[MAIN_LOOP] Exiting — cleaning up\n");
     game_clean();
-    time_api_free(NULL);
     cleanup_server();
     cleanup_ssl_al();
+    time_api_free(NULL);
     return 0;
 }
 

@@ -196,3 +196,5 @@ int main(void)
     RUN_TEST(test_gfx_queries_and_error_codes);
     return UNITY_END();
 }
+
+conn_kind_t conn_get_kind(int fd) { (void)fd; return CONN_KIND_WSS; }
