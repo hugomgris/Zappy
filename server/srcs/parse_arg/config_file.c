@@ -55,6 +55,7 @@ typedef struct
 
     char* CERT_CERT;
     char* CERT_KEY;
+    char* SERVER_KEY;
 
 } config_t;
 
@@ -106,6 +107,7 @@ static void m_init_config_content()
 
     m_config_content->CERT_CERT = NULL;
     m_config_content->CERT_KEY = NULL;
+    m_config_content->SERVER_KEY = strdup("SOME_KEY");
 }
 
 void parse_set_initial_density(spawn_ctx* ctx)
@@ -223,6 +225,21 @@ void parse_get_certificates(char** cert, char** key)
         *key = m_config_content->CERT_KEY;
 }
 
+const char* parse_get_server_key(void)
+{
+    if (!m_config_content || !m_config_content->SERVER_KEY)
+        return "SOME_KEY";
+    return m_config_content->SERVER_KEY;
+}
+
+void parse_override_server_key(const char *server_key)
+{
+    if (!m_config_content || !server_key || !*server_key)
+        return;
+    free(m_config_content->SERVER_KEY);
+    m_config_content->SERVER_KEY = strdup(server_key);
+}
+
 void parse_free_config()
 {
     if (!m_config_content)
@@ -231,6 +248,8 @@ void parse_free_config()
     m_config_content->CERT_CERT = NULL;
     free(m_config_content->CERT_KEY);
     m_config_content->CERT_KEY = NULL;
+    free(m_config_content->SERVER_KEY);
+    m_config_content->SERVER_KEY = NULL;
     /* The logger only reads this path once, in log_init() (fopen), which runs before
      * parse_free_config(): freeing it here is safe and plugs a small leak. */
     free(m_config_content->LOG_FILE_PATH);
@@ -400,6 +419,11 @@ int parse_config(const char *filename)
         {
             free(m_config_content->CERT_KEY);
             m_config_content->CERT_KEY = strdup(val);
+        }
+        else if (strcmp(key, "SERVER_KEY") == 0)
+        {
+            free(m_config_content->SERVER_KEY);
+            m_config_content->SERVER_KEY = strdup(val);
         }
         else
         {

@@ -116,6 +116,7 @@ int parse_args(int argc, char *argv[], t_args* args)
         {"help", no_argument, 0, 'h'},
         {"file", required_argument, 0, 'f'},
         {"wss-port", required_argument, 0, 1000},
+        {"server-key", required_argument, 0, 1001},
         {0, 0, 0, 0}
     };
 
@@ -160,6 +161,9 @@ int parse_args(int argc, char *argv[], t_args* args)
             case 'f':
                 args->config_path = optarg;
                 break;
+            case 1001:
+                args->server_key = optarg;
+                break;
             case 1000:
                 if (m_parse_positive_int(optarg, &parsed_port) == ERROR)
                     ZAPPY_USAGE(EXIT_FAILURE);
@@ -201,6 +205,9 @@ int apply_runtime_config(t_args *args)
         parse_override_time_unit((int)args->time_unit);
     else
         args->time_unit = (time_t)parse_get_time_unit();
+
+    if (args->server_key && *args->server_key)
+        parse_override_server_key(args->server_key);
 
     if (args->has_nb_clients)
         parse_override_nb_clients(args->nb_clients);
