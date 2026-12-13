@@ -225,6 +225,56 @@ static void m_gfx_send_pin_to(int fd, const player *p)
         p->inv.sibur, p->inv.mendiane, p->inv.phiras, p->inv.thystame);
     server_send(fd, buf);
 }
+
+static void m_gfx_notify_pnw(const player *p)
+{
+    char buf[192];
+
+    if (!p || p->to_be_claimed)
+        return;
+    snprintf(buf, sizeof(buf), "pnw #%d %d %d %d %d %s\n",
+        p->id, p->pos.x, p->pos.y, m_dir_to_rfc(p->dir),
+        p->level, m_server.teams[p->team_id].name);
+    m_gfx_notify_all(buf);
+}
+
+static void m_gfx_notify_bct(int x, int y)
+{
+    char  buf[160];
+    tile *t;
+
+    if (x < 0 || x >= m_server.map_x || y < 0 || y >= m_server.map_y)
+        return;
+    t = MAP(x, y);
+    snprintf(buf, sizeof(buf), "bct %d %d %d %d %d %d %d %d %d\n",
+        x, y,
+        t->items.nourriture, t->items.linemate, t->items.deraumere,
+        t->items.sibur, t->items.mendiane, t->items.phiras, t->items.thystame);
+    m_gfx_notify_all(buf);
+}
+
+static void m_gfx_notify_pin(const player *p)
+{
+    char buf[192];
+
+    if (!p || p->to_be_claimed)
+        return;
+    snprintf(buf, sizeof(buf), "pin #%d %d %d %d %d %d %d %d %d %d\n",
+        p->id, p->pos.x, p->pos.y,
+        p->inv.nourriture, p->inv.linemate, p->inv.deraumere,
+        p->inv.sibur, p->inv.mendiane, p->inv.phiras, p->inv.thystame);
+    m_gfx_notify_all(buf);
+}
+
+static void m_gfx_notify_plv(const player *p)
+{
+    char buf[64];
+
+    if (!p || p->to_be_claimed)
+        return;
+    snprintf(buf, sizeof(buf), "plv #%d %d\n", p->id, p->level);
+    m_gfx_notify_all(buf);
+}
 t_egg* m_eggs = NULL;
 int m_egg_count = 0;
 
@@ -1081,6 +1131,11 @@ static int m_command_prend(void* _p, void* _arg)
     else if (m_helper_items_to_tiles(MAP(p->pos.x, p->pos.y), p, -1, type) == ERROR)
         ret = m_player_respond(p, "prend", arg, "ko");
     else {
+        char gfx_buf[64];
+        snprintf(gfx_buf, sizeof(gfx_buf), "pgt #%d %d\n", p->id, (int)type);
+        m_gfx_notify_all(gfx_buf);
+        m_gfx_notify_pin(p);
+        m_gfx_notify_bct(p->pos.x, p->pos.y);
         ret = m_player_respond(p, "prend", arg, "ok");
 
         log_msg(LOG_LEVEL_INFO, "Player %d picked %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
@@ -1118,6 +1173,11 @@ static int m_command_pose(void* _p, void* _arg)
     else if (m_helper_items_to_tiles(MAP(p->pos.x, p->pos.y), p, 1, type) == ERROR)
         ret = m_player_respond(p, "pose", arg, "ko");
     else {
+        char gfx_buf[64];
+        snprintf(gfx_buf, sizeof(gfx_buf), "pdr #%d %d\n", p->id, (int)type);
+        m_gfx_notify_all(gfx_buf);
+        m_gfx_notify_pin(p);
+        m_gfx_notify_bct(p->pos.x, p->pos.y);
         ret = m_player_respond(p, "pose", arg, "ok");
         log_msg(LOG_LEVEL_INFO, "Player %d POSED %s at tile %d-%d\n", p->id, arg, p->pos.x, p->pos.y);
         m_print_tile(p->pos.x, p->pos.y);
@@ -1170,6 +1230,12 @@ static int m_command_expulse(void* _p, void* _arg)
 
     /* m_game_move_player() unlinks `it` and clears its next_on_tile: save the
      * successor before moving, otherwise only the first victim is pushed. */
+    {
+        char pex_buf[64];
+        snprintf(pex_buf, sizeof(pex_buf), "pex #%d\n", p->id);
+        m_gfx_notify_all(pex_buf);
+    }
+
     player* next;
     for (it = t->players; it; it = next)
     {
@@ -1266,6 +1332,18 @@ static int m_command_broadcast(void* _p, void* _arg)
         // server_create_response_to_command(receiver->id, "message", k_str, text);
         // int server_create_response_msg(int fd, char *cmd, char *arg, char* status)
         m_player_send_msg(receiver, "message", text, k_str);
+    }
+
+    {
+        const char *msg_txt = text ? text : "";
+        size_t      need    = strlen(msg_txt) + 32;
+        char       *pbc_buf = malloc(need);
+        if (pbc_buf)
+        {
+            snprintf(pbc_buf, need, "pbc #%d %s\n", emitter->id, msg_txt);
+            m_gfx_notify_all(pbc_buf);
+            free(pbc_buf);
+        }
     }
 
     return m_player_respond(emitter, "broadcast", NULL, "ok");
@@ -1370,11 +1448,17 @@ static int m_command_real_incantation(void* _p, void* _arg)
     /* Already leveled up!! */
     if (p->level != initial_level)
     {
+        char pie_buf[64];
+        snprintf(pie_buf, sizeof(pie_buf), "pie %d %d 0\n", p->pos.x, p->pos.y);
+        m_gfx_notify_all(pie_buf);
         return m_player_respond(p, "incantation", NULL, "ko");
     }
 
     if (m_game_check_can_incantation(p, true) == ERROR)
     {
+        char pie_buf[64];
+        snprintf(pie_buf, sizeof(pie_buf), "pie %d %d 0\n", p->pos.x, p->pos.y);
+        m_gfx_notify_all(pie_buf);
         return m_player_respond(p, "incantation", NULL, "ko");
     }
 
@@ -1390,6 +1474,12 @@ static int m_command_real_incantation(void* _p, void* _arg)
         t->items.thystame -= reqs->inv.thystame;
     }
 
+    {
+        char pie_buf[64];
+        snprintf(pie_buf, sizeof(pie_buf), "pie %d %d 1\n", p->pos.x, p->pos.y);
+        m_gfx_notify_all(pie_buf);
+    }
+
     p2 = t->players;
     while (p2)
     {
@@ -1398,10 +1488,12 @@ static int m_command_real_incantation(void* _p, void* _arg)
             p2->level++;
             log_msg(LOG_LEVEL_INFO, "player %d in team %d leveled up and is now level=%d\n",
                 p2->id, p2->team_id, p2->level);
+            m_gfx_notify_plv(p2);
             m_player_send_msg(p2, "event", NULL, "level_up");
         }
         p2 = p2->next_on_tile;
     }
+    m_gfx_notify_bct(p->pos.x, p->pos.y);
 
 
     return m_player_respond(p, "incantation", NULL, "ok");
@@ -1447,6 +1539,23 @@ static int m_command_incantation(void* _p, void* _arg)
     }
 
     snprintf(level, sizeof(level), "%d", p->level);
+
+    {
+        char   pic_buf[512];
+        size_t off = (size_t)snprintf(pic_buf, sizeof(pic_buf), "pic %d %d %d #%d",
+            p->pos.x, p->pos.y, p->level, p->id);
+        for (p2 = t->players; p2; p2 = p2->next_on_tile)
+        {
+            if (p2->level == p->level && !p2->to_be_claimed && p2->id != p->id && off + 16 < sizeof(pic_buf))
+                off += (size_t)snprintf(pic_buf + off, sizeof(pic_buf) - off, " #%d", p2->id);
+        }
+        if (off + 2 < sizeof(pic_buf))
+        {
+            pic_buf[off++] = '\n';
+            pic_buf[off]   = '\0';
+            m_gfx_notify_all(pic_buf);
+        }
+    }
 
     /* Broadcast to all players on the tile that the incantation has started */
     p2 = t->players;
@@ -1522,6 +1631,12 @@ static int m_egg_create_player(void* _egg, void* _arg)
 
     m_team_add_p2c_to_team(p);
 
+    {
+        char eht_buf[64];
+        snprintf(eht_buf, sizeof(eht_buf), "eht #%d\n", egg->id);
+        m_gfx_notify_all(eht_buf);
+    }
+
     return SUCCESS;
 }
 
@@ -1547,6 +1662,15 @@ static int m_command_fork(void* _p, void* _arg)
     time_api_schedule_single_event(NULL, &egg->event, EGG_HATCH_DELAY, m_egg_create_player, egg, NULL);
 
     FT_LIST_ADD_LAST(&m_eggs, egg);
+
+    {
+        char egg_buf[96];
+        snprintf(egg_buf, sizeof(egg_buf), "pfk #%d\n", p->id);
+        m_gfx_notify_all(egg_buf);
+        snprintf(egg_buf, sizeof(egg_buf), "enw #%d #%d %d %d\n",
+            egg->id, egg->player_id, egg->pos.x, egg->pos.y);
+        m_gfx_notify_all(egg_buf);
+    }
 
     log_msg(LOG_LEVEL_INFO, "Player %d (team %d) forked egg %d at (%d,%d) to hatch at %lu\n",
                 p->id, p->team_id + 1, egg->id, egg->pos.x, egg->pos.y, (unsigned long)egg->event.exec_time);
@@ -1653,6 +1777,12 @@ static void m_game_update_winner_state(void)
             if (!m_server.observers[i]->is_graphic && m_server.observers[i]->socket_fd >= 0)
                 server_send(m_server.observers[i]->socket_fd, json_msg);
         }
+    }
+
+    {
+        char seg_buf[160];
+        snprintf(seg_buf, sizeof(seg_buf), "seg %s\n", m_server.teams[winner_team].name);
+        m_gfx_notify_all(seg_buf);
     }
     
     free(json_msg);
@@ -2130,6 +2260,12 @@ int game_register_player(int fd, char *team_name)
                 log_msg(LOG_LEVEL_ERROR, "Failed to add claimed player %d to team %s\n", fd, team_name);
                 return ERROR;
             }
+            {
+                char ebo_buf[64];
+                snprintf(ebo_buf, sizeof(ebo_buf), "ebo #%d\n", c->player->egg_id);
+                m_gfx_notify_all(ebo_buf);
+            }
+            m_gfx_notify_pnw(c->player);
             return SUCCESS;
         }
     }
@@ -2170,6 +2306,7 @@ int game_register_player(int fd, char *team_name)
 
     /* add player to server */
     m_add_client_to_server(c);
+    m_gfx_notify_pnw(p);
 
     log_msg(LOG_LEVEL_DEBUG, "Spawned player %d on tile (%d,%d,%d) for team %s\n", p->id, p->pos.x, p->pos.y, p->dir,team_name);
 
@@ -2353,6 +2490,14 @@ int game_player_die(client *c)
      * it, otherwise the GUI would be told the raw fd as the dead player's id. A disconnected
      * player (socket_fd < 0) or an unhatched egg is skipped by the helper. */
     m_player_respond(c->player, "-", "die", "died");
+    {
+        char die_buf[64];
+        if (c->player->to_be_claimed)
+            snprintf(die_buf, sizeof(die_buf), "edi #%d\n", c->player->egg_id);
+        else
+            snprintf(die_buf, sizeof(die_buf), "pdi #%d\n", c->player->id);
+        m_gfx_notify_all(die_buf);
+    }
 
     ret = m_remove_client_from_server(c);
     if (ret == ERROR)

@@ -190,4 +190,11 @@ assert_alive
 stop_server
 echo "PASS"
 
+echo "=== 13. S7b RFC 4242 server-to-gfx lifecycle events (gfx_events_test.py) ==="
+start_server
+ZAPPY_PLAIN_PORT="$PLAIN_PORT" python3 "$SCRIPT_DIR/gfx_events_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
 echo "=== ALL SERVER INTEGRATION TESTS PASSED ==="
