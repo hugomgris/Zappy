@@ -11,7 +11,7 @@ export ZAPPY_EASY_ASCENSION=0
 # Cleanup function to kill the server when the script exits
 cleanup() {
     echo "Cleaning up..."
-    pkill -f "./zappy -p 8675" || true
+    pkill -f "./zappy -p 8674" || true
 }
 trap cleanup EXIT
 
@@ -22,7 +22,7 @@ echo "=== Starting Server ==="
 pkill -f "./zappy -p"  || true
 sleep 1
 # Run the server from its own directory so it finds its assets/certs
-(cd "$ROOT_DIR/server" && ./zappy -p 8675 --wss-port 8674 -x 10 -y 10 -n team1 -c 20 > "$ROOT_DIR/logs/[SERVER][teams=1][clients=15][fork=NO].txt" 2>&1 &)
+(cd "$ROOT_DIR/server" && ./zappy -p 8674 -x 10 -y 10 -n team1 -c 20 > "$ROOT_DIR/logs/[SERVER][teams=1][clients=15][fork=NO].txt" 2>&1 &)
 sleep 1 # Wait a moment for the server to fully start and bind the port
 
 echo "=== Building Clients ==="
@@ -30,10 +30,10 @@ make -C "$ROOT_DIR/client"
 
 echo "=== Running Clients ==="
 for i in {1..14}; do
-    "$ROOT_DIR/client/client" -h localhost -p 8675 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-${i}][teams=1][clients=15][fork=NO].txt" &
+    "$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-${i}][teams=1][clients=15][fork=NO].txt" &
     sleep 0.5
 done
-"$ROOT_DIR/client/client" -h localhost -p 8675 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-15][teams=1][clients=15][fork=NO].txt" &
+"$ROOT_DIR/client/client" -h localhost -p 8674 -n team1 --no-fork 2> "$ROOT_DIR/logs/[CLIENT-15][teams=1][clients=15][fork=NO].txt" &
 
 echo "=== Running server/run.sh ==="
 (cd "$ROOT_DIR/server" && ./run.sh)

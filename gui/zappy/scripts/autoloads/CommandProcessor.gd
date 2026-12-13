@@ -1,7 +1,8 @@
 extends Node
 
 # Signals
-signal tile_updated(tile_pos: Vector2i, new_state: Array)
+signal tile_updated(tile_pos: Vector2i, new_state: Dictionary)
+signal player_spawned(id: int)
 signal player_moved(id: int, from: Vector2i, to: Vector2i)
 signal player_rotated(id: int, new_orientation: int)
 signal player_died(id: int)
@@ -16,6 +17,50 @@ signal incantatation_started(tile_pos: Vector2i, level: int, player_ids: Array[i
 signal incantation_ended(tile_pos: Vector2i, success:bool)
 signal broadcast_sent(player_id: int, message: String)
 signal game_over(winning_team: String)
+
+
+func process_rfc_event(event_type: String, data: Dictionary) -> void:
+	match event_type:
+		"bct":
+			var pos: Vector2i = data["pos"]
+			var res: Dictionary = data["resources"]
+			tile_updated.emit(pos, res)
+		"pnw":
+			player_spawned.emit(int(data["player_id"]))
+		"ppo":
+			var pid: int = int(data["player_id"])
+			var from_pos: Vector2i = data["from"]
+			var to_pos: Vector2i = data["to"]
+			var old_orient: int = int(data["old_orientation"])
+			var new_orient: int = int(data["orientation"])
+			if from_pos != to_pos:
+				player_moved.emit(pid, from_pos, to_pos)
+			if old_orient != new_orient:
+				player_rotated.emit(pid, new_orient)
+		"plv":
+			player_leveled_up.emit(int(data["player_id"]), int(data["level"]))
+		"pbc":
+			broadcast_sent.emit(int(data["player_id"]), str(data["message"]))
+		"pic":
+			var pids: Array[int] = []
+			var raw_pids: Array = data.get("player_ids", [])
+			for p in raw_pids:
+				pids.append(int(p))
+			incantatation_started.emit(data["pos"], int(data["level"]), pids)
+		"pie":
+			incantation_ended.emit(data["pos"], bool(data["success"]))
+		"enw":
+			egg_laid.emit(int(data["egg_id"]), data["pos"])
+		"eht":
+			egg_hatched.emit(int(data["egg_id"]))
+		"ebo", "edi":
+			egg_died.emit(int(data["egg_id"]))
+		"pdi":
+			player_died.emit(int(data["player_id"]))
+		"seg":
+			_game_end(data)
+		_:
+			pass
 
 func process_resource_update(data) -> void:
 	var new_data: Array = data["tiles"]

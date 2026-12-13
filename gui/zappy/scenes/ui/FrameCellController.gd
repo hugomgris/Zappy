@@ -70,6 +70,8 @@ func _ready() -> void:
 	pick_position()
 	if is_number_cell:
 		preload_number_sprites()
+		if GameData.leading_level >= 1 and not GameData.leader_team.is_empty():
+			_on_leader_update(GameData.leader_team, GameData.leading_level)
 	else:
 		pick_animation()
 	set_outer_color()

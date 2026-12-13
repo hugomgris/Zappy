@@ -34,35 +34,42 @@ func _ready() -> void:
 		MockServer.start()
 		GameData.world_initialized.emit()
 	else:
-		ServerConnectionManager.raw_message_received.connect(ProtocolParser.handle)
-		ServerConnectionManager.connection_established.connect(_on_server_connection_established, CONNECT_ONE_SHOT)
-		ProtocolParser.snapshot_ready.connect(_on_snapshot_ready, CONNECT_ONE_SHOT)
-		ProtocolParser.event_received.connect(_on_server_event)
-		# the snapshot may already have arrived while the scene was switching
+		CommandProcessor.game_over.connect(_on_game_over)
+		if not ServerConnectionManager.raw_message_received.is_connected(ProtocolParser.handle):
+			ServerConnectionManager.raw_message_received.connect(ProtocolParser.handle)
+		if not ServerConnectionManager.connection_established.is_connected(_on_server_connection_established):
+			ServerConnectionManager.connection_established.connect(_on_server_connection_established, CONNECT_ONE_SHOT)
+		if not ProtocolParser.snapshot_ready.is_connected(_on_snapshot_ready):
+			ProtocolParser.snapshot_ready.connect(_on_snapshot_ready, CONNECT_ONE_SHOT)
+		if not ProtocolParser.event_received.is_connected(_on_server_event):
+			ProtocolParser.event_received.connect(_on_server_event)
+		# the initial RFC 4242 burst may already have arrived while the scene was switching
 		ServerConnectionManager.flush_pending.call_deferred()
 
+const CLOCK_ACTIVE_EVENTS: Array[String] = [
+	"ppo", "pgt", "pdr", "pbc", "pex", "pic", "pie",
+	"plv", "pfk", "eht", "pdi", "edi", "seg",
+]
+
 func _on_server_connection_established() -> void:
-	print("[Main] Connection established - snapshot incoming")
+	print("[Main] Connection established - RFC 4242 dump incoming")
 
 func _on_snapshot_ready() -> void:
 	print("[Main] Snapshot ready - firing world_initialized")
 	GameData.world_initialized.emit()
 
 func _on_server_event(event_type: String, data: Dictionary) -> void:
-	if start_button.visible:
-		start_button.hide()   # events are flowing: the server clock is running
-	print("RECEVIED:")
-	print(data)
-	
-	ConsoleManager.console_update_received.emit(data) # TODO: check out where/when this should actually be emited
-	var status: String = data.get("status", "")
-	var msg_type: String = data.get("type", "")
-	if msg_type == "resource_update":
-		CommandProcessor.process_resource_update(data)
-	if status == "ok" or (msg_type == "event" and status == "level_up"):
-		CommandProcessor.process_command(data)
-	elif msg_type == "game_end":
-		CommandProcessor.process_command(data)  # TODO: game end pipeline
+	if start_button.visible and start_button.text == "Waiting..." and event_type in CLOCK_ACTIVE_EVENTS:
+		start_button.hide()   # clock-driven events are flowing: the server is running
+
+	ConsoleManager.console_update_received.emit(data)
+	CommandProcessor.process_rfc_event(event_type, data)
+
+func _on_game_over(winner: String) -> void:
+	start_button.text = "Winner: %s" % winner
+	start_button.tooltip_text = "Game over — winning team: %s" % winner
+	start_button.disabled = true
+	start_button.show()
 
 func _on_world_initialized() -> void:
 	_camera_rig.initialize_for_map(GameData.map_size)
@@ -203,3 +210,9 @@ func _on_time_value_changed(value: int) -> void:
 		MockServer.set_new_interval(TimeManager.interval_for(value))
 	else:
 		ServerConnectionManager.send_time_change_request(value)
+
+func _exit_tree() -> void:
+	if ServerConnectionManager.raw_message_received.is_connected(ProtocolParser.handle):
+		ServerConnectionManager.raw_message_received.disconnect(ProtocolParser.handle)
+	if ProtocolParser.event_received.is_connected(_on_server_event):
+		ProtocolParser.event_received.disconnect(_on_server_event)
