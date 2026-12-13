@@ -20,6 +20,8 @@ void parse_set_life_unit(int* life_unit);
 void parse_set_log_config(log_config* log);
 
 void parse_get_certificates(char** cert, char** key);
+const char* parse_get_server_key(void);
+void parse_override_server_key(const char *server_key);
 
 void parse_free_config();
 

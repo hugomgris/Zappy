@@ -22,7 +22,8 @@
 /*  Defines                                                            */
 /* ------------------------------------------------------------------ */
 
-#define SERVER_KEY      "SOME_KEY"
+#define DEFAULT_SERVER_KEY "SOME_KEY"
+static char m_server_auth_key[256] = DEFAULT_SERVER_KEY;
 #define MAX_LOGIN_ROLES 3
 
 /*
@@ -693,7 +694,7 @@ static int m_handle_login(int fd, cJSON *root)
         log_auth_fail(fd, "missing 'key' field");
         return ERROR;
     }
-    if (strcmp(key_value->valuestring, SERVER_KEY) != 0)
+    if (strcmp(key_value->valuestring, m_server_auth_key) != 0)
     {
         log_auth_fail(fd, "wrong server key");
         m_create_json_response(fd, "error", "Invalid key", NULL);
@@ -1158,6 +1159,13 @@ int server_select(void)
 /* ------------------------------------------------------------------ */
 /*  Init / cleanup                                                     */
 /* ------------------------------------------------------------------ */
+
+void server_set_auth_key(const char *key)
+{
+    if (!key || !*key)
+        key = DEFAULT_SERVER_KEY;
+    snprintf(m_server_auth_key, sizeof(m_server_auth_key), "%s", key);
+}
 
 int init_server(int plain_port, int wss_port, char *cert, char *key)
 {

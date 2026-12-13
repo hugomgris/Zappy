@@ -4,6 +4,7 @@
 #define SERVER_H
 
 int server_select();
+void server_set_auth_key(const char *key);
 int init_server(int plain_port, int wss_port, char* cert, char* key);
 void cleanup_server();
 

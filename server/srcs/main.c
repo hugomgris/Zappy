@@ -208,6 +208,7 @@ int main(int argc, char **argv)
     }
 
     parse_get_certificates(&args.cert, &args.key);
+    server_set_auth_key(parse_get_server_key());
 
     if (init_server(args.port, args.wss_port, args.cert, args.key) == ERROR)
         goto error;

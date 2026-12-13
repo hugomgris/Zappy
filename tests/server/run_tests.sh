@@ -70,7 +70,7 @@ wait_port() {
 start_server() {
     RUN_NO=$((RUN_NO + 1))
     SRV_LOG="$TMP_DIR/server_$RUN_NO.log"
-    (cd "$SERVER_DIR" && exec "$SERVER_BIN" -p "$PLAIN_PORT" --wss-port "$PORT" -x 10 -y 10 -n team1 team2 -c 20 -t 100 > "$SRV_LOG" 2>&1) &
+    (cd "$SERVER_DIR" && exec "$SERVER_BIN" -p "$PLAIN_PORT" --wss-port "$PORT" -x 10 -y 10 -n team1 team2 -c 20 -t 100 "$@" > "$SRV_LOG" 2>&1) &
     SRV_PID=$!
     wait_port
     kill -USR1 "$SRV_PID"      # the server starts paused: SIGUSR1 starts the game clock
@@ -193,6 +193,13 @@ echo "PASS"
 echo "=== 13. S7b RFC 4242 server-to-gfx lifecycle events (gfx_events_test.py) ==="
 start_server
 ZAPPY_PLAIN_PORT="$PLAIN_PORT" python3 "$SCRIPT_DIR/gfx_events_test.py"
+assert_alive
+stop_server
+echo "PASS"
+
+echo "=== 14. S9 Configurable WSS auth key (--server-key) (wss_auth_key_test.py) ==="
+start_server --server-key S9_CUSTOM_KEY
+ZAPPY_WSS_PORT="$PORT" ZAPPY_SERVER_KEY="S9_CUSTOM_KEY" python3 "$SCRIPT_DIR/wss_auth_key_test.py"
 assert_alive
 stop_server
 echo "PASS"

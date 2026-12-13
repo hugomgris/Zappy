@@ -23,6 +23,7 @@
     printf("  -t <t>\t\t\t\tTime unit divider (the greater t is, the faster the game will go)\n");\
     printf("  -f <file>\t\t\t\tConfiguration file path (CLI flags take precedence)\n");\
     printf("  --wss-port <port>\t\t\tOptional TLS/WSS JSON port (disabled by default)\n");\
+    printf("  --server-key <key>\t\t\tWSS auth key (default: SOME_KEY)\n");\
     exit(x);\
 } while(0)
 
@@ -41,6 +42,7 @@ typedef struct s_args
     bool        has_time_unit;
     bool        has_nb_clients;
     const char* config_path;
+    const char* server_key;
 } t_args;
 
 int parse_args(int argc, char *argv[], t_args* args);

@@ -186,6 +186,42 @@ void test_parse_args_accepts_positional_port_shorthand(void)
 void test_cli_flags_override_config_file_values(void);
 void test_config_file_values_apply_when_cli_omits_flags(void);
 
+
+void test_server_key_defaults_config_and_cli_override(void)
+{
+    char path[] = "/tmp/zappy_s9_cfg_XXXXXX";
+    int fd = mkstemp(path);
+    TEST_ASSERT_TRUE(fd >= 0);
+    const char *cfg = "SERVER_KEY=CONFIG_SECRET_KEY\n";
+    TEST_ASSERT_EQUAL_INT((int)strlen(cfg), (int)write(fd, cfg, strlen(cfg)));
+    close(fd);
+
+    /* 1. Built-in default */
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_config_defaults());
+    TEST_ASSERT_EQUAL_STRING("SOME_KEY", parse_get_server_key());
+    parse_free_config();
+
+    /* 2. Config file overrides default */
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_config(path));
+    TEST_ASSERT_EQUAL_STRING("CONFIG_SECRET_KEY", parse_get_server_key());
+    parse_free_config();
+
+    /* 3. CLI --server-key overrides config file */
+    t_args args;
+    memset(&args, 0, sizeof(args));
+    char *argv[] = {
+        "zappy", "-p", "4242", "-x", "10", "-y", "10",
+        "-n", "team1", "-c", "6", "-t", "100",
+        "-f", path, "--server-key", "CLI_SECRET_KEY", NULL
+    };
+    optind = 1;
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_args(17, argv, &args));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, apply_runtime_config(&args));
+    TEST_ASSERT_EQUAL_STRING("CLI_SECRET_KEY", parse_get_server_key());
+    parse_free_config();
+    unlink(path);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -198,6 +234,7 @@ int main(void)
     RUN_TEST(test_parse_args_accepts_positional_port_shorthand);
     RUN_TEST(test_cli_flags_override_config_file_values);
     RUN_TEST(test_config_file_values_apply_when_cli_omits_flags);
+    RUN_TEST(test_server_key_defaults_config_and_cli_override);
     return UNITY_END();
 }
 
