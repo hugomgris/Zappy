@@ -6,7 +6,7 @@ export MSYS_NO_PATHCONV=1
 
 WSL_ROOT='~/zappy'                                   # literal ~, expanded by WSL
 WIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GODOT="$WIN_ROOT/godot_engine/Godot_v4.7.1-stable_win64.exe"
+GODOT="$(ls -1 "$WIN_ROOT"/godot_engine/Godot_v*-stable_win64.exe 2>/dev/null | sort -V | tail -n 1)"
 PORT=8674
 DISTRO=Ubuntu
 CFLAGS_SERVER='-std=gnu17 -Werror -Wextra -Wall -g -O0 -Ithird_party/openssl_build/include -Ithird_party/cJSON -Iinc -DUSE_SSL'
@@ -50,8 +50,10 @@ wait_port() {   # up to 120 s
 
 gui() {
   [ -x "$GODOT" ] || { echo "Godot not found: $GODOT"; return 1; }
-  if [ "$1" = "--editor" ]; then "$GODOT" --editor --path "$WIN_ROOT/gui/zappy" &
-  else "$GODOT" --path "$WIN_ROOT/gui/zappy" & fi
+  local proj="$WIN_ROOT/gui/zappy"
+  command -v cygpath >/dev/null 2>&1 && proj="$(cygpath -m "$proj")"
+  if [ "$1" = "--editor" ]; then "$GODOT" --editor --path "$proj" &
+  else "$GODOT" --path "$proj" & fi
 }
 
 cmd=$1; shift

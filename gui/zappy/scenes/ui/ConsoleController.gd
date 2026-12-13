@@ -26,25 +26,37 @@ func _ready() -> void:
 	ConsoleManager.console_unhovered.connect(_on_unhovered)
 
 func _on_console_update_received(data: Dictionary) -> void:
+	var msg_type: String = str(data.get("type", ""))
+	if msg_type == "seg":
+		push_message("[SERVER]: game over", str(data.get("winner_team", "")))
+		return
+
+	if not data.has("cmd") and str(data.get("status", "")) != "level_up" \
+			and msg_type not in ["pnw", "ppo", "plv", "pdi"]:
+		return
+
 	if not data.has("player_id"):
 		return
 
-	var player_id: int = data.get("player_id")
-	var player = GameData.get_player(player_id)
-	if not player:
-		push_warning("ConsoleLog: received event for unknown player_id %d" % player_id)
+	var player_id: int = int(data.get("player_id", -1))
+	if player_id < 0:
 		return
 
-	var player_team: String = player.team
-	var player_position: Vector2i = GameData.players[player_id].pos
+	var player: GameData.PlayerData = GameData.get_player(player_id)
+	var player_team: String = player.team if player != null else str(data.get("team", "?"))
+	var player_position: Vector2i = Vector2i.ZERO
+	if player != null:
+		player_position = player.pos
+	elif data.get("pos") is Vector2i:
+		player_position = data["pos"]
 	var prefix: String = "[%d,%d][%s][%d]: " % [player_position.x, player_position.y, player_team, player_id]
 
 	if data.has("cmd"):
-		var command_string: String = data.get("cmd")
-		var status_string: String = data.get("status", "")
+		var command_string: String = str(data.get("cmd", ""))
+		var status_string: String = str(data.get("status", ""))
 
 		if (command_string == "prend" or command_string == "pose") and data.has("arg"):
-			var arg_string: String = data.get("arg")
+			var arg_string: String = str(data.get("arg", ""))
 			push_message(prefix + "%s → %s" % [command_string, arg_string], status_string)
 		elif command_string == "incantation" and status_string == "in_progress":
 			push_message(prefix + "incantation", "in progress")
@@ -52,10 +64,18 @@ func _on_console_update_received(data: Dictionary) -> void:
 			push_message(prefix + "incantation", "ko")
 		else:
 			push_message(prefix + command_string, status_string)
-
-	elif data.has("status") and data.get("status") == "level_up":
-		var new_level: int = player.level
+	elif msg_type == "pnw":
+		push_message(prefix + "joined", "lv %d" % int(data.get("level", 1)))
+	elif msg_type == "ppo":
+		if data.get("from") != data.get("to"):
+			push_message(prefix + "avance", "ok")
+		else:
+			push_message(prefix + "turn", "o=%d" % int(data.get("orientation", 1)))
+	elif msg_type == "plv" or str(data.get("status", "")) == "level_up":
+		var new_level: int = int(data.get("level", player.level if player != null else 1))
 		push_message(prefix + "level up", str(new_level))
+	elif msg_type == "pdi":
+		push_message(prefix + "mort", "dead")
 
 func push_message(label: String, suffix: String) -> void:
 	_raw_messages.append({"label": label, "suffix": suffix})
