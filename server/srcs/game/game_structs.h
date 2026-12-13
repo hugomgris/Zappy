@@ -83,6 +83,8 @@ typedef struct player_s
     uint64_t die_time; /* life units (1260 time units) */
     uint64_t start_time; /* time when the player was created */
     bool to_be_claimed; /* if the player is waiting to be claimed by a team */
+    int egg_id;
+    int parent_player_id;
 
     struct player_s* next_on_tile;
     struct player_s* prev_on_tile;
@@ -134,6 +136,7 @@ typedef struct
 {
     int socket_fd;
     int last_idx;
+    bool is_graphic;
     event_buffer event_buffer;
 } observer;
 
