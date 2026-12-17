@@ -181,3 +181,13 @@ re: fclean all
 -include $(TEST_DEPS)
 
 .PHONY: all run run-client check clean fclean cleanlibs re test test-valgrind ci-test retest check_gtest
+
+# Dependency-free regression suite for the plain-protocol reply ledger.
+REPLY_REGRESSION := $(OBJDIR)/reply_ownership_regression
+$(REPLY_REGRESSION): tests/regression/reply_ownership_test.cpp $(TESTABLE_OBJS)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS)
+
+test-reply-ownership: $(REPLY_REGRESSION)
+	./$(REPLY_REGRESSION)
+
+.PHONY: test-reply-ownership

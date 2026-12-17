@@ -439,7 +439,7 @@ TEST_F(SenderTest, CancelAllFiresCancelledCallbacksForAllPending) {
     EXPECT_THAT(cancelledCommands, UnorderedElementsAre("voir", "avance", "inventaire"));
 }
 
-TEST_F(SenderTest, CancelAllClearsPendingQueue) {
+TEST_F(SenderTest, CancelAllAbandonsCallbacksButKeepsWireLedger) {
     int cancelledCount = 0;
     
     sender->expect("cmd1", [&](const ServerMessage& msg) {
@@ -457,7 +457,8 @@ TEST_F(SenderTest, CancelAllClearsPendingQueue) {
     // All three should have been cancelled
     EXPECT_EQ(cancelledCount, 3);
     
-    // After cancelAll, the queue should be empty
+    // After cancelAll, replies are still owed but callbacks are abandoned.
+    EXPECT_EQ(sender->pendingCount(), 3u);
     int postCancelFireCount = 0;
     sender->expect("post_cancel", [&](const ServerMessage& msg) {
         if (msg.status == "timeout") postCancelFireCount++;

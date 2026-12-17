@@ -29,8 +29,6 @@ class Agent {
 
 		bool _victory = false;
 
-		static constexpr int MAX_RECONNECT				= 5;
-		static constexpr int COMMAND_FLIGHT_TIMEOUT_MS	= 3000;
 
 
 		void networkLoop();
