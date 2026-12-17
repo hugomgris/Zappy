@@ -49,6 +49,7 @@ check-core: native
 	$(PYTHON) client/tests/regression/delayed_reply_test.py
 	$(PYTHON) client/tests/regression/displacement_socket_test.py
 	$(PYTHON) client/tests/regression/pipeline_socket_test.py
+	$(PYTHON) client/tests/regression/incantation_overlap_test.py
 
 check-build:
 	$(PYTHON) tests/build/build_contract_test.py
@@ -56,3 +57,9 @@ check-build:
 # Preserve the existing server working-directory and paused-start contract.
 run-server: server
 	cd server && ../bin/server $(ARGS)
+
+# Explicit bounded acceptance: 40 actual native AI processes, Linux/WSL.
+test-native-acceptance: native
+	$(PYTHON) tests/acceptance/native_acceptance.py $(ACCEPTANCE_ARGS)
+
+.PHONY: test-native-acceptance

@@ -96,8 +96,39 @@ void Sender::expect(const std::string& cmd,
 	Logger::debug("Sender: expectResponse for command: " + cmd);
 }
 
+void Sender::noteIncantationLevelUp() {
+	if (!awaitingIncantation() || _incantationLevelUp || _failed) return;
+	// Behaviour deliberately treats incantation as a dependency barrier. The
+	// witness must be its immediate successor, never an eleventh wire command.
+	if (_pending.size() != 1 || !_outbox.empty()) {
+		_failed = true;
+		Logger::error("Sender: incantation completion requires an isolated barrier");
+		return;
+	}
+	_incantationLevelUp = true;
+	// Inventory has a typed response and no world mutation. If our ritual was
+	// superseded, its anonymous ko arrives BEFORE this witness. If it succeeded,
+	// the witness arrives without another terminal incantation reply.
+	(void)submit("inventaire", {});
+}
+
 void Sender::processResponse(const ServerMessage& msg) {
 	if (msg.type != MsgType::Response || _failed || _pending.empty()) return;
+
+	// The one allowed implicit completion is witnessed by the exact typed
+	// successor we reserved, not by searching ahead through arbitrary replies.
+	if (_incantationLevelUp && awaitingIncantation() && msg.cmd == "inventaire") {
+		if (_pending.size() != 2 || _pending[1].cmd != "inventaire") {
+			_failed = true;
+			return;
+		}
+		ServerMessage done;
+		done.type = MsgType::Response; done.cmd = "incantation"; done.status = "ok";
+		++_dispatchDepth;
+		processResponse(done);
+		--_dispatchDepth;
+		if (_failed || _pending.empty()) return;
+	}
 
 	// Participants also receive this asynchronous notification when another
 	// player leads an incantation. It owns no reply slot in their ledger.
@@ -120,6 +151,7 @@ void Sender::processResponse(const ServerMessage& msg) {
 		if (cb) cb(msg);
 		return;
 	}
+	if (_pending.front().cmd == "incantation") _incantationLevelUp = false;
 	auto entry = std::move(_pending.front());
 	_pending.pop_front();
 	// Invalidate dependent unsent work before refilling the newly freed slot.
@@ -190,6 +222,7 @@ void Sender::abandonSpatialCommands() {
 }
 
 void Sender::resetConnection() {
+	_incantationLevelUp = false;
 	_outbox.clear();
 	_pending.clear();
 	_failed = false;

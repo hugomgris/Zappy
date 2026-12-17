@@ -20,6 +20,7 @@ class Sender {
 		std::deque<PendingCommand>	_pending;
 		std::function<void(const std::string&, const ServerMessage&)> _abandonedReply;
 		bool _failed = false;
+		bool _incantationLevelUp = false;
 		struct QueuedCommand { std::string line; std::function<void(const ServerMessage&)> callback; };
 		std::deque<QueuedCommand> _outbox;
 		bool _pumping = false;
@@ -61,6 +62,9 @@ class Sender {
 
 		virtual void expect(const std::string& cmd, std::function<void(const ServerMessage&)> callback);
 		void processResponse(const ServerMessage& msg);
+		// A participant level-up is not proof that our own ritual has finished.
+		// Keep its slot until a typed inventory witness disambiguates the stream.
+		void noteIncantationLevelUp();
 		void checkTimeouts(int timeoutMs = 10000);
 
 		// Abandon callbacks, not the ordered replies still owed by the server.

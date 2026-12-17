@@ -148,12 +148,55 @@ static void participantProgressDoesNotConsumeReply() {
     CHECK(!s.hasFailed()); CHECK(n == 0); CHECK(s.pendingCount() == 1);
     s.processResponse(reply("voir")); CHECK(n == 1);
 }
+
+static void witnessedIncantation(bool overlap, bool cancel) {
+    FakeClient c; Sender s(c); int terminal=0, abandoned=0;
+    s.expect("incantation", [&](const ServerMessage& m) { if (!m.isInProgress()) ++terminal; });
+    s.setAbandonedReplyHandler([&](const std::string& cmd,const ServerMessage&) { if(cmd=="incantation")++abandoned; });
+    s.noteIncantationLevelUp(); CHECK(terminal==0); CHECK(s.pendingCount()==2); CHECK(c.sent==1);
+    s.noteIncantationLevelUp(); CHECK(c.sent==1);
+    if(cancel)s.abandonSpatialCommands();
+    s.processResponse(reply("incantation","in_progress")); CHECK(terminal==0);
+    if(overlap)s.processResponse(reply("","ko"));
+    s.processResponse(reply("inventaire"));
+    CHECK(terminal==(cancel?0:1)); CHECK(abandoned==(cancel?1:0)); CHECK(s.idle()); CHECK(!s.hasFailed());
+}
+static void witnessReentry() {
+    FakeClient c; Sender s(c); int later=0;
+    s.expect("incantation",[&](const ServerMessage&) { CHECK(s.submit("voir",[&](const ServerMessage&){++later;}).ok()); });
+    s.noteIncantationLevelUp();s.processResponse(reply("inventaire"));
+    CHECK(!s.hasFailed());CHECK(later==0);CHECK(s.pendingCount()==1);
+    s.processResponse(reply("voir"));CHECK(later==1);CHECK(s.idle());
+}
+static void witnessCannotSkip() {
+    FakeClient c; Sender s(c);s.expect("incantation",nullptr);s.noteIncantationLevelUp();
+    s.processResponse(reply("voir"));CHECK(s.hasFailed());CHECK(s.pendingCount()==2);
+}
+static void witnessWindow() {
+    FakeClient c; Sender s(c);s.expect("incantation",nullptr);
+    for(int i=0;i<9;++i)s.expect("avance",nullptr);
+    s.noteIncantationLevelUp();CHECK(s.hasFailed());CHECK(c.sent==0);CHECK(s.pendingCount()==10);
+}
+static void witnessReset() {
+    FakeClient c; Sender s(c);s.expect("incantation",nullptr);s.noteIncantationLevelUp();
+    c.close();s.resetConnection();s.expect("incantation",nullptr);s.noteIncantationLevelUp();
+    s.processResponse(reply("inventaire"));CHECK(s.idle());CHECK(!s.hasFailed());CHECK(c.sent==2);
+}
+
 int main() {
     int failures = 0;
     auto run = [&](const char* name, const std::function<void()>& fn) {
         try { fn(); std::cout << "PASS " << name << '\n'; }
         catch (const std::exception& e) { ++failures; std::cerr << "FAIL " << name << ": " << e.what() << '\n'; }
     };
+    run("own success awaits typed witness", [] {witnessedIncantation(false,false);});
+    run("overlap ko retains its slot", [] {witnessedIncantation(true,false);});
+    run("abandoned success retains ownership", [] {witnessedIncantation(false,true);});
+    run("abandoned overlap retains ownership", [] {witnessedIncantation(true,true);});
+    run("witness callback re-entry stays ordered", witnessReentry);
+    run("witness cannot skip unrelated type", witnessCannotSkip);
+    run("witness cannot send command eleven", witnessWindow);
+    run("reset clears provisional completion", witnessReset);
     run("participant incantation is asynchronous", participantProgressDoesNotConsumeReply);
     run("timeout keeps wire ownership", [] { lateReply(false); });
     run("cancellation keeps wire ownership", [] { lateReply(true); });
@@ -171,6 +214,6 @@ int main() {
     run("failed abandoned turn does not rotate", abandonedFailureDoesNotMove);
     run("behaviour waits for abandoned replies", drainBlocksBehaviour);
     run("rally cancellation preserves executed turn", rallyCancelsTurnWithoutLosingTurn);
-    std::cout << "17 tests, " << failures << " failures\n";
+    std::cout << "25 tests, " << failures << " failures\n";
     return failures ? 1 : 0;
 }

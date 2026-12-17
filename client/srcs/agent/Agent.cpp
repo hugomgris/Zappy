@@ -228,13 +228,9 @@ void Agent::processIncomingMessages(int64_t nowMs) {
 					if (direction) _behavior.onDisplacement(*direction);
 				} else if (msg.status == "level_up") {
 					_behavior.setPendingLevelUp(true);
-					// Also resolve any pending incantation command on the leader.
-					ServerMessage incDone;
-					incDone.type = MsgType::Response;
-					incDone.cmd = "incantation";
-					incDone.status = "ok";
-					if (_sender.awaitingIncantation())
-					_sender.processResponse(incDone);
+					// A participant level-up may precede our overlapping ritual's ko.
+					// Keep the slot until a typed successor proves which reply is owed.
+					_sender.noteIncantationLevelUp();
 				}
 				break;
 
