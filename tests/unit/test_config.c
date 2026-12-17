@@ -222,9 +222,49 @@ void test_server_key_defaults_config_and_cli_override(void)
     unlink(path);
 }
 
+
+void test_shipped_active_uses_subject_incantation_delay(void)
+{
+    command cmds[MAX_COMMANDS];
+    memset(cmds, 0, sizeof(cmds));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_config("config"));
+    parse_set_commands_delay(cmds);
+    TEST_ASSERT_EQUAL_INT(300, cmds[INCANTATION].delay);
+}
+
+void test_shipped_base_uses_subject_incantation_delay(void)
+{
+    command cmds[MAX_COMMANDS];
+    memset(cmds, 0, sizeof(cmds));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_config("config_base"));
+    parse_set_commands_delay(cmds);
+    TEST_ASSERT_EQUAL_INT(300, cmds[INCANTATION].delay);
+}
+
+void test_shipped_production_uses_subject_incantation_delay(void)
+{
+    command cmds[MAX_COMMANDS];
+    memset(cmds, 0, sizeof(cmds));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_config("config_production"));
+    parse_set_commands_delay(cmds);
+    TEST_ASSERT_EQUAL_INT(300, cmds[INCANTATION].delay);
+}
+
+void test_explicit_custom_incantation_delay_is_still_supported(void)
+{
+    command cmds[MAX_COMMANDS] = {0};
+    TEST_ASSERT_EQUAL_INT(SUCCESS, parse_config_from_string("DELAY_INCANTATION=120\n"));
+    parse_set_commands_delay(cmds);
+    TEST_ASSERT_EQUAL_INT(120, cmds[INCANTATION].delay);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_explicit_custom_incantation_delay_is_still_supported);
+    RUN_TEST(test_shipped_production_uses_subject_incantation_delay);
+    RUN_TEST(test_shipped_base_uses_subject_incantation_delay);
+    RUN_TEST(test_shipped_active_uses_subject_incantation_delay);
     RUN_TEST(test_config_defaults_populate_expected_values);
     RUN_TEST(test_parse_config_reads_custom_file_and_ignores_comments);
     RUN_TEST(test_log_file_path_set_in_config_reaches_the_logger);

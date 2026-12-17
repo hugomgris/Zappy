@@ -426,7 +426,7 @@ int server_create_response_to_command(int fd, char *cmd, char *arg, char *status
         }
         else if (cmd && strcmp(cmd, "deplacement") == 0 && status)
         {
-            snprintf(buf, sizeof(buf), "deplacement: %s\n", status);
+            snprintf(buf, sizeof(buf), "deplacement %s\n", status);
             m_send_plain_line(fd, buf);
         }
         else if (cmd && strcmp(cmd, "-") == 0 && arg && strcmp(arg, "die") == 0)

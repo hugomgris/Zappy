@@ -5,6 +5,9 @@
 #include <cJSON.h>
 #include <stdarg.h>
 #include <string.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 /* ---- Link-seam stubs recording what cleanup_server() tears down ---- */
 static int g_killed_fds[16];
@@ -14,6 +17,7 @@ static int g_obs_removed_count = 0;
 static int g_ws_closed_fds[16];
 static int g_ws_closed_count = 0;
 static int g_cleanup_ssl_al_calls = 0;
+static char g_ws_payload[256];
 
 void log_msg(log_level level, const char *fmt, ...) { (void)level; (void)fmt; }
 void log_net_connect(int fd, const char *remote_ip) { (void)fd; (void)remote_ip; }
@@ -65,7 +69,10 @@ void set_server_socket(int fd) { (void)fd; }
 int  ssl_al_accept_client(void) { return -1; }
 int  ws_send(int fd, const void *buf, size_t len, int flags)
 {
-    (void)fd; (void)buf; (void)len; (void)flags; return 0;
+    (void)fd; (void)flags;
+    size_t n = len < sizeof(g_ws_payload) - 1 ? len : sizeof(g_ws_payload) - 1;
+    memcpy(g_ws_payload, buf, n); g_ws_payload[n] = '\0';
+    return (int)len;
 }
 int  ws_read(int fd, void *buf, size_t bufsize, int flags)
 {
@@ -117,9 +124,62 @@ void test_cleanup_server_skips_listening_socket_and_removes_only_clients(void)
     TEST_ASSERT_FALSE(FD_ISSET(5, &m_read_fds));
 }
 
+static void plain_pair(int sv[2])
+{
+    TEST_ASSERT_EQUAL_INT(0, socketpair(AF_UNIX, SOCK_STREAM, 0, sv));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, conn_register(sv[0], CONN_KIND_PLAIN));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, conn_register(sv[1], CONN_KIND_PLAIN));
+}
+static void assert_plain_line(int fd, const char *expected)
+{
+    struct pollfd ready = {fd, POLLIN, 0};
+    char buf[128] = {0};
+    TEST_ASSERT_EQUAL_INT(1, poll(&ready, 1, 100));
+    TEST_ASSERT_EQUAL_INT((int)strlen(expected), (int)read(fd, buf, sizeof(buf) - 1));
+    TEST_ASSERT_EQUAL_STRING(expected, buf);
+}
+void test_plain_displacement_exact_subject_spelling_for_all_cardinal_bearings(void)
+{
+    int sv[2]; plain_pair(sv);
+    const char *bearings[] = {"1", "3", "5", "7"};
+    for (int i = 0; i < 4; ++i) {
+        char expected[32];
+        snprintf(expected, sizeof(expected), "deplacement %s\n", bearings[i]);
+        TEST_ASSERT_EQUAL_INT(SUCCESS, server_create_response_to_command(sv[0], "deplacement", NULL, (char *)bearings[i]));
+        assert_plain_line(sv[1], expected);
+    }
+    conn_close(sv[0]); conn_close(sv[1]);
+}
+void test_wss_displacement_keeps_json_response_contract(void)
+{
+    TEST_ASSERT_EQUAL_INT(SUCCESS, conn_register(42, CONN_KIND_WSS));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, server_create_response_to_command(42, "deplacement", NULL, "7"));
+    cJSON *json = cJSON_Parse(g_ws_payload);
+    TEST_ASSERT_NOT_NULL(json);
+    TEST_ASSERT_EQUAL_STRING("response", cJSON_GetObjectItem(json, "type")->valuestring);
+    TEST_ASSERT_EQUAL_STRING("deplacement", cJSON_GetObjectItem(json, "cmd")->valuestring);
+    TEST_ASSERT_EQUAL_STRING("7", cJSON_GetObjectItem(json, "status")->valuestring);
+    cJSON_Delete(json); conn_close(42);
+}
+void test_plain_incantation_progress_and_terminal_framing_are_unchanged(void)
+{
+    int sv[2]; plain_pair(sv);
+    TEST_ASSERT_EQUAL_INT(SUCCESS, server_create_response_to_command(sv[0], "incantation", NULL, "in_progress"));
+    assert_plain_line(sv[1], "elevation en cours\n");
+    TEST_ASSERT_EQUAL_INT(SUCCESS, server_create_response_to_command(sv[0], "incantation", NULL, "ok"));
+    struct pollfd ready = {sv[1], POLLIN, 0};
+    TEST_ASSERT_EQUAL_INT(0, poll(&ready, 1, 0));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, server_create_response_msg(sv[0], "event", NULL, "level_up"));
+    assert_plain_line(sv[1], "niveau actuel : 1\n");
+    conn_close(sv[0]); conn_close(sv[1]);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_plain_incantation_progress_and_terminal_framing_are_unchanged);
+    RUN_TEST(test_wss_displacement_keeps_json_response_contract);
+    RUN_TEST(test_plain_displacement_exact_subject_spelling_for_all_cardinal_bearings);
     RUN_TEST(test_cleanup_server_skips_listening_socket_and_removes_only_clients);
     return UNITY_END();
 }

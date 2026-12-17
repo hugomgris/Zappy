@@ -197,9 +197,40 @@ void test_prend_pose_and_failed_incantation_emit_no_stdout_or_warn_logs(void)
     TEST_ASSERT_EQUAL_INT(0, g_warn_or_err_logs);
 }
 
+void test_incantation_and_following_move_respect_300_and_307_unit_boundaries(void)
+{
+    client *c = NULL;
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(10, "team1"));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_game_get_client_from_fd(10, &c));
+    m_game_move_player(c->player, 2, 2); c->player->dir = NORTH;
+    tile *t = MAP(2, 2); memset(&t->items, 0, sizeof(t->items)); t->items.linemate = 1;
+    TEST_ASSERT_EQUAL_INT(300, m_incantation_time);
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_execute_command(10, "incantation", NULL));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_execute_command(10, "avance", NULL));
+    game_play();
+    TEST_ASSERT_EQUAL_STRING("in_progress", g_last_resp_status);
+    const uint64_t before[] = {120, 299};
+    for (int i = 0; i < 2; ++i) {
+        m_time->current_time_units = before[i]; game_play();
+        TEST_ASSERT_EQUAL_INT(1, c->player->level);
+        TEST_ASSERT_EQUAL_INT(1, t->items.linemate);
+        TEST_ASSERT_EQUAL_INT(2, c->player->pos.y);
+    }
+    m_time->current_time_units = 300; game_play();
+    TEST_ASSERT_EQUAL_INT(2, c->player->level);
+    TEST_ASSERT_EQUAL_INT(0, t->items.linemate);
+    TEST_ASSERT_EQUAL_INT(2, c->player->pos.y);
+    m_time->current_time_units = 306; game_play();
+    TEST_ASSERT_EQUAL_INT(2, c->player->pos.y);
+    m_time->current_time_units = 307; game_play();
+    TEST_ASSERT_EQUAL_INT(1, c->player->pos.y);
+    TEST_ASSERT_EQUAL_STRING("avance", g_last_resp_cmd);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_incantation_and_following_move_respect_300_and_307_unit_boundaries);
     RUN_TEST(test_failed_incantation_preserves_stones_on_tile);
     RUN_TEST(test_incantation_fails_if_stone_stolen_mid_ritual_and_consumes_on_success);
     RUN_TEST(test_prend_pose_and_failed_incantation_emit_no_stdout_or_warn_logs);
