@@ -223,7 +223,10 @@ void Agent::processIncomingMessages(int64_t nowMs) {
 				break;
 
 			case MsgType::Event:
-				if (msg.status == "level_up") {
+				if (msg.cmd == "deplacement") {
+					auto direction = parseInt(msg.status, 1, 7);
+					if (direction) _behavior.onDisplacement(*direction);
+				} else if (msg.status == "level_up") {
 					_behavior.setPendingLevelUp(true);
 					// Also resolve any pending incantation command on the leader.
 					ServerMessage incDone;

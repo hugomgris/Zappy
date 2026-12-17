@@ -136,10 +136,10 @@ static void rallyCancelsTurnWithoutLosingTurn() {
     s.expect("droite", [](const ServerMessage&) {});
     ServerMessage rally; rally.type = MsgType::Broadcast; rally.messageText = "RALLY:T:1:123";
     rally.broadcastDirection = 0; b.onBroadcast(rally);
-    CHECK(s.pendingCount() == 2);
+    CHECK(s.pendingCount() == 1); // No premature HERE behind the old turn.
+    CHECK(c.sent == 0);
     s.processResponse(reply()); CHECK(w.player.orientation == Orientation::E);
-    CHECK(s.pendingCount() == 1);
-    s.processResponse(reply()); CHECK(s.pendingCount() == 0);
+    CHECK(s.pendingCount() == 0);
 }
 static void participantProgressDoesNotConsumeReply() {
     FakeClient c; Sender s(c); int n = 0;
