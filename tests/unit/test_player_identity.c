@@ -258,6 +258,72 @@ void test_team_bookkeeping_follows_player_ids_through_an_egg_claim(void)
     TEST_ASSERT_EQUAL_INT(1, t->players[0]);
 }
 
+void test_full_team_hatched_egg_advertises_one_slot(void)
+{
+    for (int fd = 10; fd < 16; ++fd)
+        TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(fd, "team1"));
+    TEST_ASSERT_EQUAL_INT(0, game_get_team_remaining_clients(10));
+    t_egg egg = { .id = 20, .team_id = 0, .pos = {2, 3}, .dir = EAST };
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_egg_create_player(&egg, NULL));
+    TEST_ASSERT_EQUAL_INT(1, game_get_team_remaining_clients(10));
+}
+
+void test_full_team_can_claim_hatched_egg(void)
+{
+    client *claimed = NULL;
+    for (int fd = 10; fd < 16; ++fd)
+        TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(fd, "team1"));
+    t_egg egg = { .id = 21, .team_id = 0, .pos = {2, 3}, .dir = EAST };
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_egg_create_player(&egg, NULL));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(42, "team1"));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_game_get_client_from_fd(42, &claimed));
+    TEST_ASSERT_NOT_NULL(claimed);
+    TEST_ASSERT_EQUAL_INT(7, m_server.teams[0].current_players);
+    TEST_ASSERT_EQUAL_INT(0, m_server.teams[0].p2c_pending);
+    TEST_ASSERT_EQUAL_INT(0, game_get_team_remaining_clients(42));
+    TEST_ASSERT_EQUAL_INT(21, claimed->player->egg_id);
+}
+
+void test_hatched_egg_adds_to_existing_vacancies(void)
+{
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(10, "team1"));
+    TEST_ASSERT_EQUAL_INT(5, game_get_team_remaining_clients(10));
+    t_egg egg = { .id = 22, .team_id = 0, .pos = {2, 3}, .dir = EAST };
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_egg_create_player(&egg, NULL));
+    TEST_ASSERT_EQUAL_INT(6, game_get_team_remaining_clients(10));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(42, "team1"));
+    TEST_ASSERT_EQUAL_INT(5, game_get_team_remaining_clients(42));
+}
+
+void test_unclaimed_egg_removal_removes_only_its_slot(void)
+{
+    TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(10, "team1"));
+    t_egg egg = { .id = 23, .team_id = 0, .pos = {2, 3}, .dir = EAST };
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_egg_create_player(&egg, NULL));
+    int pid = m_server.teams[0].p2c[0];
+    client *unclaimed = NULL;
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_game_get_client_from_player_id(pid, &unclaimed));
+    TEST_ASSERT_EQUAL_INT(SUCCESS, m_team_remove_player_from_team(unclaimed->player));
+    TEST_ASSERT_EQUAL_INT(5, game_get_team_remaining_clients(10));
+}
+
+void test_multiple_egg_claims_grow_connected_storage(void)
+{
+    for (int fd = 10; fd < 16; ++fd)
+        TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(fd, "team1"));
+    for (int i = 0; i < 12; ++i) {
+        t_egg egg = { .id = 30+i, .team_id = 0, .pos = {2, 3}, .dir = EAST };
+        TEST_ASSERT_EQUAL_INT(SUCCESS, m_egg_create_player(&egg, NULL));
+    }
+    TEST_ASSERT_EQUAL_INT(12, game_get_team_remaining_clients(10));
+    for (int i = 0; i < 12; ++i) {
+        TEST_ASSERT_EQUAL_INT(SUCCESS, game_register_player(100+i, "team1"));
+        TEST_ASSERT_EQUAL_INT(11-i, game_get_team_remaining_clients(10));
+    }
+    TEST_ASSERT_EQUAL_INT(18, m_server.teams[0].current_players);
+    TEST_ASSERT_EQUAL_INT(ERROR, game_register_player(200, "team1"));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -267,6 +333,11 @@ int main(void)
     RUN_TEST(test_player_id_lookup_by_fd);
     RUN_TEST(test_death_notification_carries_the_player_id);
     RUN_TEST(test_team_bookkeeping_follows_player_ids_through_an_egg_claim);
+    RUN_TEST(test_full_team_hatched_egg_advertises_one_slot);
+    RUN_TEST(test_full_team_can_claim_hatched_egg);
+    RUN_TEST(test_hatched_egg_adds_to_existing_vacancies);
+    RUN_TEST(test_unclaimed_egg_removal_removes_only_its_slot);
+    RUN_TEST(test_multiple_egg_claims_grow_connected_storage);
     return UNITY_END();
 }
 

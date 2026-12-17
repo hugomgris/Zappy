@@ -80,12 +80,10 @@ class Behavior {
 
 		bool						_forkInProgress = false;
 		bool						_forkSent = false;
-		int64_t						_forkSentMs = 0;
 		int64_t						_lastForkMs = 0;
 
 		int64_t						_hatchPollIntervalMs = 2000;
 		int64_t						_lastHatchPollMs = 0;
-		int64_t						_hatchTimeoutMs = 0;
 
 		int							_pendingEggCount = 0;
 
@@ -97,11 +95,6 @@ class Behavior {
 		static constexpr int 		FOOD_CRITICAL  = 6;
 
 		static constexpr int 		FORK_MIN_LEVEL			= 2;
-		static constexpr int 		HATCH_DELAY_UNITS		= 600;
-		static constexpr int 		UNITS_PER_MS			= 10;
-		static constexpr int 		HATCH_DELAY_MS			= HATCH_DELAY_UNITS * UNITS_PER_MS;
-		static constexpr int 		HATCH_POLL_STARTS_MS	= HATCH_DELAY_MS + 1000;
-		static constexpr int 		HATCH_TIMEOUT_MS		= 30000;
 		static constexpr int 		MAX_PENDING_EGGS		= 2;
 		static constexpr int64_t	FORK_COOLDOWN_MS	= 60000;
 
@@ -111,7 +104,7 @@ class Behavior {
 
 	public:
 		Behavior(Sender& sender, WorldState& state, std::string& teamName);
-		~Behavior() = default;
+		virtual ~Behavior() = default;
 
 		void tick(int64_t nowMs);
 		void tickCollectFood();
@@ -152,5 +145,5 @@ class Behavior {
 		void setEasyMode(bool enabled) { _easyMode = enabled; }
 
 		bool shouldFork() const;
-		void spawnChildClient();
+		virtual bool spawnChildClient();
 };

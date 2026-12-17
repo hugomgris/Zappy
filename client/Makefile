@@ -218,3 +218,13 @@ test-displacement-recovery: $(DISPLACEMENT_REGRESSION)
 	./$(DISPLACEMENT_REGRESSION)
 
 .PHONY: test-displacement-recovery
+
+# Dependency-free hatch timing suite, with a test-only child-launch override.
+HATCH_REGRESSION := $(OBJDIR)/hatch_timing_regression
+$(HATCH_REGRESSION): tests/regression/hatch_timing_test.cpp tests/regression/hatch_cases.hpp $(TESTABLE_OBJS)
+	$(CXX) $(CXXFLAGS) $(filter-out %.hpp,$^) -o $@ $(LDFLAGS)
+
+test-hatch-timing: $(HATCH_REGRESSION)
+	./$(HATCH_REGRESSION)
+
+.PHONY: test-hatch-timing

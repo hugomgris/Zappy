@@ -293,6 +293,11 @@ void Behavior::tick(int64_t nowMs) {
 
 	if (isInventoryStale()) { refreshInventory(); return; }
 
+	// Pausing hatch observation to find food does not cancel a server-side egg.
+	if (_forkInProgress && _state.player.food() >= FOOD_SAFE &&
+		(_aiState == AIState::CollectFood || _aiState == AIState::CollectStones))
+		_aiState = AIState::WaitingForHatch;
+
 	switch (_aiState) {
 		case AIState::CollectFood:      tickCollectFood();				break;
 		case AIState::CollectStones:    tickCollectStones();			break;
@@ -1035,10 +1040,8 @@ void Behavior::tickForking() {
 
 		if (msg.isOk()) {
 			Logger::info("Behavior: fork OK - egg laid, entering WaitingForHatch");
-			_forkSentMs       = _lastTickMs;
 			_lastForkMs       = _lastTickMs;
 			_lastHatchPollMs  = _lastTickMs;
-			_hatchTimeoutMs   = _lastTickMs + HATCH_TIMEOUT_MS;
 			_pendingEggCount++;
 			_forkInProgress   = true;
 			_aiState          = AIState::WaitingForHatch;
@@ -1051,21 +1054,17 @@ void Behavior::tickForking() {
 }
 
 void Behavior::tickWaitingForHatch(int64_t nowMs) {
+	if (!_forkInProgress || _connectNbrInFlight || _commandInFlight || _sender.pendingCount() != 0)
+		return;
+
 	if (_state.player.food() < FOOD_CRITICAL) {
-		Logger::warn("Behavior: WatchingForHatch - food critical, abandoning wait");
-		_forkInProgress = false;
-		_pendingEggCount = std::max(0, _pendingEggCount - 1);
+		Logger::warn("Behavior: collecting food while the egg remains pending");
 		_aiState = AIState::CollectFood;
 		return;
 	}
 
-	if (nowMs >= _hatchTimeoutMs) {
-		Logger::warn("Behavior: WaitinForHatch timed out - egg may have died");
-		_forkInProgress = false;
-		_pendingEggCount = std::max(0, _pendingEggCount - 1);
-		_aiState = AIState::CollectStones;
-		return;
-	}
+	// Polling cadence is an I/O budget, not an estimate of game-time progress.
+	// Without a player clock/t query, a pause or slow hatch has no safe deadline.
 
 	if (nowMs - _lastHatchPollMs < _hatchPollIntervalMs)
 		return;
@@ -1079,19 +1078,20 @@ void Behavior::tickWaitingForHatch(int64_t nowMs) {
 		_commandInFlight = false;
 		_connectNbrInFlight = false;
 
-		if (!msg.connectNbr.has_value()) {
-			Logger::warn("Behaior: connect_nbr respnse malformed");
+		if (!msg.connectNbr.has_value() || *msg.connectNbr < 0) {
+			Logger::warn("Behavior: connect_nbr response unavailable or malformed");
 			return;
 		}
 
 		int slots = msg.connectNbr.value();
+		_state.player.remainingSlots = slots;
 		Logger::info("Behavior: connect_nbr = " + std::to_string(slots));
 
-		if (slots > 0) {
-			Logger::info("Behavior: egg hatched! Slot available - spawning child process");
+		// Slots are team-wide. A positive count permits an attempt; it does not
+		// prove this particular egg hatched, reserve a slot, or confirm login.
+		if (slots > 0 && spawnChildClient()) {
 			_pendingEggCount = std::max(0, _pendingEggCount - 1);
 			_forkInProgress = false;
-			spawnChildClient();
 			_aiState = AIState::CollectStones;
 		}
 	});
@@ -1366,14 +1366,14 @@ bool Behavior::shouldFork() const {
 	return true;
 }
 
-void Behavior::spawnChildClient() {
+bool Behavior::spawnChildClient() {
     Logger::info("Behavior: spawning child AI process for team " + _teamName);
 
     pid_t pid = fork();
 
     if (pid < 0) {
         Logger::error("Behavior: fork() syscall failed: " + std::string(strerror(errno)));
-        return;
+        return false;
     }
 
     if (pid == 0) {
@@ -1407,4 +1407,5 @@ void Behavior::spawnChildClient() {
     }
 
     Logger::info("Behavior: child AI process spawned, pid=" + std::to_string(pid));
+    return true;
 }
