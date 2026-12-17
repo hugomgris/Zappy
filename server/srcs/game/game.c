@@ -1695,7 +1695,8 @@ static int m_command_connect_nbr(void* _p, void* _arg)
 
     p = (player*)_p;
     t = &m_server.teams[p->team_id];
-    remaining = t->max_players - (t->current_players + t->p2c_pending);
+    /* Hatched, unclaimed eggs authorize additional connections. */
+    remaining = t->max_players - t->current_players + t->p2c_pending;
     if (remaining < 0)
         remaining = 0;
 
@@ -1937,7 +1938,8 @@ int game_get_team_remaining_clients(int fd)
         return ERROR;
 
     t = &m_server.teams[c->player->team_id];
-    remaining = t->max_players - (t->current_players + t->p2c_pending);
+    /* Hatched, unclaimed eggs authorize additional connections. */
+    remaining = t->max_players - t->current_players + t->p2c_pending;
     if (remaining < 0)
         remaining = 0;
 
@@ -2257,6 +2259,18 @@ int game_register_player(int fd, char *team_name)
         pid = TEAM_GET_LATEST_P2C(team_id);
         if (m_game_get_client_from_player_id(pid, &c) == SUCCESS && c && c->player && c->player->to_be_claimed)
         {
+            /* Claiming an egg adds one permanent team capacity slot. Reserve
+             * storage before mutating the egg/client bookkeeping. */
+            team *t = &m_server.teams[team_id];
+            if (t->max_players == INT_MAX)
+                return ERROR;
+            int *expanded = realloc(t->players, sizeof(*t->players) * (size_t)(t->max_players + 1));
+            if (!expanded)
+                return ERROR;
+            t->players = expanded;
+            t->players[t->max_players] = 0;
+            t->max_players++;
+
             log_msg(LOG_LEVEL_DEBUG, "Player %d has been claimed!!\n", pid);
             c->socket_fd = fd; /* Update socket fd; player->id stays stable */
             c->player->to_be_claimed = false; /* No longer waiting to be claimed */
