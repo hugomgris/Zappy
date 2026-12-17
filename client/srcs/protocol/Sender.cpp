@@ -7,9 +7,18 @@
 Sender::Sender(PlainClient& client) : _client(client) {}
 
 Result Sender::sendLine(const std::string& line) {
+	if (_failed)
+		return Result::failure(ErrorCode::ProtocolError, "Sender requires a fresh connection");
+	// Never send an eleventh command that the server is allowed to ignore.
+	if (_pending.size() >= 10) {
+		_failed = true;
+		return Result::failure(ErrorCode::ProtocolError, "Command window exhausted");
+	}
 	IoResult res = _client.sendText(line + "\n");
-	if (res.status != NetStatus::Ok)
+	if (res.status != NetStatus::Ok) {
+		_failed = true;
 		return Result::failure(ErrorCode::NetworkError, res.message);
+	}
 	return Result::success();
 }
 
@@ -32,8 +41,10 @@ Result Sender::sendConnectNbr() { return sendLine("connect_nbr"); }
 
 void Sender::expect(const std::string& cmd,
 		std::function<void(const ServerMessage&)> callback) {
-	if (!callback) {
-		Logger::warn("Sender::expect: null callback provided for command: " + cmd);
+	if (_failed) return;
+	// Even an intentionally empty callback must reserve its wire reply.
+	if (_pending.size() >= 10) {
+		_failed = true;
 		return;
 	}
 
@@ -47,58 +58,44 @@ void Sender::expect(const std::string& cmd,
 }
 
 void Sender::processResponse(const ServerMessage& msg) {
-	if (msg.type != MsgType::Response)
+	if (msg.type != MsgType::Response || _failed || _pending.empty()) return;
+
+	// Participants also receive this asynchronous notification when another
+	// player leads an incantation. It owns no reply slot in their ledger.
+	if (msg.cmd == "incantation" && msg.status == "in_progress" &&
+		_pending.front().cmd != "incantation") return;
+
+	// Typed replies must agree with the FIFO head too. Searching ahead hides
+	// a broken stream and leaves the old unnamed reply free to steal new work.
+	std::string key = msg.cmd;
+	if (!msg.arg.empty() && (key == "prend" || key == "pose"))
+		key += " " + msg.arg;
+	if (!key.empty() && key != _pending.front().cmd) {
+		_failed = true;
+		Logger::error("Sender: reply does not match FIFO head");
 		return;
-
-	if (msg.status == "in_progress" && msg.cmd == "incantation") {
-		Logger::debug("Sender: incantation in_progress, forwarding but keeping pending");
-		auto it = std::find_if(_pending.begin(), _pending.end(),
-			[](const PendingCommand& p) { return p.cmd == "incantation"; });
-		if (it != _pending.end() && it->callback) {
-			it->callback(msg);
-		}
+	}
+	if (msg.status == "in_progress" && key == "incantation") {
+		// Copy before calling: a callback may cancel, enqueue or reset.
+		auto cb = _pending.front().callback;
+		if (cb) cb(msg);
 		return;
 	}
-
-	auto it = _pending.end();
-	if (!msg.cmd.empty()) {
-		std::string lookupKey = msg.cmd;
-		if (!msg.arg.empty() && (msg.cmd == "prend" || msg.cmd == "pose"))
-			lookupKey += " " + msg.arg;
-
-		it = std::find_if(_pending.begin(), _pending.end(),
-			[&](const PendingCommand& p) { return p.cmd == lookupKey; });
-	} else if (!_pending.empty()) {
-		// Plain-text ok/ko replies do not echo the command name: match FIFO.
-		it = _pending.begin();
-	}
-
-	if (it != _pending.end()) {
-		auto cb = it->callback;
-		std::string matched = it->cmd;
-		_pending.erase(it);
-		if (cb) {
-			cb(msg);
-		}
-		Logger::debug("Sender: matched pending '" + matched + "'");
-	} else {
-		Logger::warn("Sender: no pending command for msg.cmd='" + msg.cmd + "' status='" + msg.status + "'");
-	}
+	auto entry = std::move(_pending.front());
+	_pending.pop_front();
+	if (entry.callback) entry.callback(msg);
+	else if (_abandonedReply) _abandonedReply(entry.cmd, msg);
 }
 
 void Sender::checkTimeouts(int timeoutMs) {
 	auto now = std::chrono::steady_clock::now();
 	std::vector<std::pair<std::string, std::function<void(const ServerMessage&)>>> expired;
 
-	for (auto it = _pending.begin(); it != _pending.end(); ) {
-		auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - it->sentAt).count();
-
-		if (elapsed >= timeoutMs) {
-			Logger::warn("Sender: timeout on '" + it->cmd + "'");
-			expired.emplace_back(it->cmd, it->callback);
-			it = _pending.erase(it);
-		} else {
-			++it;
+	for (auto& pending : _pending) {
+		auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - pending.sentAt).count();
+		if (pending.callback && elapsed >= timeoutMs) {
+			expired.emplace_back(pending.cmd, std::move(pending.callback));
+			pending.callback = {}; // tombstone: the server still owes this reply
 		}
 	}
 
@@ -116,9 +113,10 @@ void Sender::checkTimeouts(int timeoutMs) {
 void Sender::cancelAll() {
 	std::vector<std::pair<std::string, std::function<void(const ServerMessage&)>>> cancelled;
 
-	for (auto& p : _pending)
-		cancelled.emplace_back(p.cmd, p.callback);
-	_pending.clear();
+	for (auto& p : _pending) {
+		if (p.callback) cancelled.emplace_back(p.cmd, std::move(p.callback));
+		p.callback = {};
+	}
 
 	for (const auto& [cmd, cb] : cancelled) {
 		if (cb) {
@@ -129,4 +127,9 @@ void Sender::cancelAll() {
 			cb(t);
 		}
 	}
+}
+
+void Sender::resetConnection() {
+	_pending.clear();
+	_failed = false;
 }

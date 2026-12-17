@@ -57,7 +57,41 @@ static int foodFollowForLevel(int level) {
     return table[level - 1];
 }
 
-Behavior::Behavior(Sender& sender, WorldState& state, std::string& teamName) : _sender(sender), _state(state), _teamName(teamName) {}
+Behavior::Behavior(Sender& sender, WorldState& state, std::string& teamName) : _sender(sender), _state(state), _teamName(teamName) {
+	_sender.setAbandonedReplyHandler([this](const std::string& cmd, const ServerMessage& msg) {
+		onAbandonedReply(cmd, msg);
+	});
+}
+
+void Behavior::onAbandonedReply(const std::string& command, const ServerMessage& msg) {
+	// A discarded plan cannot undo a command already executed on the server.
+	// Keep dead reckoning coherent, but never resume the discarded plan.
+	if (msg.isOk()) {
+		int orientation = static_cast<int>(_state.player.orientation);
+		if (command == "gauche")
+			_state.player.orientation = static_cast<Orientation>((orientation + 3) % 4);
+		else if (command == "droite")
+			_state.player.orientation = static_cast<Orientation>((orientation + 1) % 4);
+		else if (command == "avance") {
+			switch (_state.player.orientation) {
+				case Orientation::N: --_state.player.y; break;
+				case Orientation::E: ++_state.player.x; break;
+				case Orientation::S: ++_state.player.y; break;
+				case Orientation::W: --_state.player.x; break;
+			}
+			if (_state.mapWidth > 0)
+				_state.player.x = (_state.player.x % _state.mapWidth + _state.mapWidth) % _state.mapWidth;
+			if (_state.mapHeight > 0)
+				_state.player.y = (_state.player.y % _state.mapHeight + _state.mapHeight) % _state.mapHeight;
+		} else if (command == "incantation" && _pendingLevelUp) {
+			if (_state.player.level < 8) ++_state.player.level;
+			_pendingLevelUp = false;
+		}
+	}
+	clearNavPlan();
+	setVisionStale();
+	setInventoryStale();
+}
 
 void Behavior::disbandRally(bool wasLeader) {
 	_stonesReady				= false;
@@ -186,7 +220,7 @@ void Behavior::executeNavCmd(NavCmd cmd) {
 
 void Behavior::tick(int64_t nowMs) {
 	_lastTickMs = nowMs;
-	if (hasCommandInFlight()) return;
+	if (hasCommandInFlight() || _sender.pendingCount() != 0) return;
 
 	if (nowMs - _lastInventoryRefreshMs > 5000) {
 		_lastInventoryRefreshMs = nowMs;

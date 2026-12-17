@@ -145,13 +145,13 @@ void Agent::stop() {
 	_running = false;
 	if (_networkThread && _networkThread->joinable())
 		_networkThread->join();
-	_sender.cancelAll();
+	_client.close();
+	_sender.resetConnection();
 }
 
 void Agent::networkLoop() {
 	int64_t nowMs = 0;
 	int64_t lastStatusTime = 0;
-	int reconnectAttempts = 0;
 
 	while (_running) {
 		auto tickStart = std::chrono::steady_clock::now();
@@ -168,29 +168,17 @@ void Agent::networkLoop() {
 
 		processIncomingMessages(nowMs);
 
-		if (!_client.isConnected()) {
-			if (reconnectAttempts >= MAX_RECONNECT) {
-				Logger::error("Max reconnect attempts reached");
+		if (!_running) break;
+		if (!_client.isConnected() || _sender.hasFailed()) {
+			// A replacement TCP connection represents a new player, not a
+			// resumption of this avatar and its old behaviour state.
+			Logger::error("Connection lost or reply stream invalid; stopping this agent");
 				break;
 			}
-			reconnectAttempts++;
-			Logger::warn("Disconnected, reconnect attempt " + std::to_string(reconnectAttempts));
-			std::this_thread::sleep_for(std::chrono::seconds(2));
-
-			_sender.cancelAll();
-			Result res = connect(CONNECT_TIMEOUT_MS);
-			if (!res.ok()) {
-				Logger::error("Reconnection failed: " + res.message);
-				continue;
-			} else {
-				reconnectAttempts = 0;
-				Logger::info("Reconnected");
-				continue;
-			}
-		}
-
-		_sender.checkTimeouts(COMMAND_FLIGHT_TIMEOUT_MS);
+		// No wall-clock command expiry: t may change and the game may pause.
+		// Disconnect/errors terminate the session; silence does not cancel work.
 		_behavior.tick(nowMs);
+		if (_sender.hasFailed()) break;
 
 		if (nowMs - lastStatusTime > 5000) {
 			Logger::info("Status: level=" + std::to_string(_state.player.level) +
@@ -207,6 +195,8 @@ void Agent::networkLoop() {
 		}
 	}
 
+	_client.close();
+	_sender.resetConnection();
 	_running = false;
 	Logger::info("Network loop ended");
 }
@@ -240,6 +230,7 @@ void Agent::processIncomingMessages(int64_t nowMs) {
 					incDone.type = MsgType::Response;
 					incDone.cmd = "incantation";
 					incDone.status = "ok";
+					if (_sender.awaitingIncantation())
 					_sender.processResponse(incDone);
 				}
 				break;
