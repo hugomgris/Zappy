@@ -105,31 +105,22 @@ std::vector<NavCmd> Navigator::explorationStep(int& stepCount) {
 }
 
 std::vector<NavCmd> Navigator::planApproachDirection(int broadcastDirection, Orientation) {
-	std::vector<NavCmd> commands;
-	
-	Logger::info("DIRECTION RESULT = " + std::to_string(broadcastDirection));
-	
+	// K is already relative to the listener: 1 front, then counter-clockwise.
+	// Take one cardinal step toward the emitter and wait for a fresh bearing.
+	// Diagonals 2/8 keep the existing forward-first policy.
 	switch (broadcastDirection) {
 		case 1: case 2: case 8:
-			break;
-			
+			return {NavCmd::Forward};
 		case 3: case 4:
-			commands.push_back(NavCmd::TurnRight);
-			break;
-			
+			return {NavCmd::TurnLeft, NavCmd::Forward};
 		case 5:
-			commands.push_back(NavCmd::TurnRight);
-			commands.push_back(NavCmd::TurnRight);
-			break;
-			
+			return {NavCmd::TurnRight, NavCmd::TurnRight, NavCmd::Forward};
 		case 6: case 7:
-			commands.push_back(NavCmd::TurnLeft);
-			break;
+			return {NavCmd::TurnRight, NavCmd::Forward};
+		default:
+			// 0 means same tile; unknown/invalid sectors must not cause movement.
+			return {};
 	}
-	
-	commands.push_back(NavCmd::Forward);
-	
-	return commands;
 }
 
 /*
