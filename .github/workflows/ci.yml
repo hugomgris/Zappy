@@ -12,6 +12,18 @@ on:
 
 jobs:
 
+  build-contracts:
+    name: Root native build and packaging contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libssl-dev python3
+      - name: Build native artifacts without dependency downloads
+        run: make native
+      - name: Test root build and export contracts
+        run: make check-build
+
   # ------------------------------------------------------------------ #
   #  Client — builds the client and runs the gtest suite                #
   # ------------------------------------------------------------------ #
@@ -51,6 +63,10 @@ jobs:
             -out ../server/certs/cert.pem -days 1 -nodes \
             -subj "/CN=localhost"
         working-directory: client
+
+      # Dependency acquisition is explicit, not hidden inside normal test builds.
+      - name: Prepare GoogleTest and Mock
+        run: make check_gtest || make deps-gtest
 
       - name: Build and run tests
         run: make ci-test OPENSSL_DIR=/usr
