@@ -117,3 +117,27 @@ TEST(Navigator, ExplorationTurnInjection) {
     EXPECT_EQ(cmds[0], NavCmd::TurnRight);
     EXPECT_EQ(cmds[1], NavCmd::Forward);
 }
+
+TEST(Navigator, BroadcastApproachUsesCounterClockwiseSectors) {
+    using N = NavCmd;
+    const std::vector<std::vector<N>> expected = {
+        {}, {N::Forward}, {N::Forward}, {N::TurnLeft, N::Forward},
+        {N::TurnLeft, N::Forward}, {N::TurnRight, N::TurnRight, N::Forward},
+        {N::TurnRight, N::Forward}, {N::TurnRight, N::Forward}, {N::Forward}
+    };
+    for (int facing = 0; facing < 4; ++facing) {
+        for (int sector = 0; sector <= 8; ++sector) {
+            EXPECT_EQ(Navigator::planApproachDirection(sector, static_cast<Orientation>(facing)),
+                      expected[sector]) << "sector=" << sector << " facing=" << facing;
+        }
+    }
+}
+
+TEST(Navigator, InvalidBroadcastSectorsDoNotMove) {
+    for (int facing = 0; facing < 4; ++facing) {
+        for (int sector : {-99, -1, 9, 99}) {
+            EXPECT_TRUE(Navigator::planApproachDirection(sector, static_cast<Orientation>(facing)).empty())
+                << "sector=" << sector << " facing=" << facing;
+        }
+    }
+}

@@ -191,3 +191,20 @@ test-reply-ownership: $(REPLY_REGRESSION)
 	./$(REPLY_REGRESSION)
 
 .PHONY: test-reply-ownership
+
+# Linux/WSL paired test: real server direction oracle + client steering.
+BROADCAST_REGRESSION := $(OBJDIR)/broadcast_steering_regression
+BROADCAST_ORACLE := $(OBJDIR)/broadcast_server_oracle.o
+BROADCAST_SERVER_DEPS := $(wildcard ../server/srcs/game/*.h ../server/srcs/server/*.h ../server/srcs/time_api/*.h ../server/srcs/parse_arg/*.h ../server/srcs/log/*.h ../server/inc/*.h)
+
+$(BROADCAST_ORACLE): ../server/srcs/game/game.c $(BROADCAST_SERVER_DEPS) Makefile
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu17 -Wall -Wextra -Werror -g -O0 -ffunction-sections -fdata-sections -I../server/inc -I../server/third_party/cJSON -I../server/srcs/parse_arg -I../server/srcs/server -c $< -o $@
+
+$(BROADCAST_REGRESSION): tests/regression/broadcast_steering_test.cpp $(OBJDIR)/agent/Navigator.o $(OBJDIR)/helpers/Logger.o $(BROADCAST_ORACLE) Makefile
+	$(CXX) $(CXXFLAGS) $(filter-out Makefile,$^) -o $@ -Wl,--gc-sections -lm -pthread
+
+test-broadcast-steering: $(BROADCAST_REGRESSION)
+	./$(BROADCAST_REGRESSION)
+
+.PHONY: test-broadcast-steering
