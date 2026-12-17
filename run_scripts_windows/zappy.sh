@@ -92,7 +92,7 @@ case "$cmd" in
       fi
     ) &
     trap 'echo; echo "stopping..."; down' INT TERM
-    w ./run_scripts/$s.sh
+    w bash "./run_scripts/$s.sh"
     down ;;
   help|"") usage ;;
   *) echo "unknown command: $cmd"; usage; exit 1 ;;
