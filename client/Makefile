@@ -20,7 +20,7 @@ OBJDIR          := .obj/$(PROFILE)
 DEPDIR          := .dep/$(PROFILE)
 INCDIR          := incs
 
-OPENSSL_DIR     := ../server/third_party/openssl_build
+OPENSSL_DIR     ?= /usr
 
 TEST_DIR        := tests
 TEST_OBJDIR     := .test_obj/$(PROFILE)
@@ -83,12 +83,20 @@ TEST_LDFLAGS    := -L$(OPENSSL_DIR)/lib -lpthread -lssl -lcrypto -ldl -lm
 
 all: $(NAME)
 
-$(NAME): $(OBJS) Makefile
-	@echo "$(CYAN)Linking $(NAME) [$(PROFILE)]...$(DEF_COLOR)"
-	@$(CXX) $(CXXFLAGS) $(OBJS) -o $(NAME) $(LDFLAGS) $(ALL_LIBS)
-	@echo "$(GREEN)Build complete: $(NAME)$(DEF_COLOR)"
+PROFILE_BINARY := $(OBJDIR)/client
 
-$(OBJDIR)/%.o: $(SRCDIR)/%.cpp
+$(PROFILE_BINARY): $(OBJS) Makefile
+	@echo "Linking client [$(PROFILE)]"
+	@$(CXX) $(CXXFLAGS) $(OBJS) -o $@ $(LDFLAGS) $(ALL_LIBS)
+
+# Switching profile must select the right binary without relinking unchanged objects.
+$(NAME): $(PROFILE_BINARY) FORCE
+	@cmp -s "$(PROFILE_BINARY)" "$@" || cp "$(PROFILE_BINARY)" "$@"
+
+FORCE:
+.PHONY: FORCE
+
+$(OBJDIR)/%.o: $(SRCDIR)/%.cpp Makefile
 	@mkdir -p $(dir $@)
 	@mkdir -p $(dir $(DEPDIR)/$*.d)
 	@echo "$(YELLOW)Compiling $<...$(DEF_COLOR)"
@@ -105,24 +113,26 @@ check: re
 
 # -=-=-=-=-    TEST TARGETS -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=- #
 
+# Ordinary tests use prepared dependencies and never access the network.
 check_gtest:
-	@if [ ! -f "$(GTEST_LIB)" ] || [ ! -f "$(GTEST_MAIN_LIB)" ] || [ ! -f "$(GMOCK_LIB)" ]; then \
-		echo "$(YELLOW)Google Test not ready. Bootstrapping local dependency...$(DEF_COLOR)"; \
-		mkdir -p $(LIB_DIR); \
-		if [ -d "$(GTEST_DIR)" ] && [ ! -d "$(GTEST_DIR)/googletest" ]; then \
-			echo "$(YELLOW)Existing gtest directory looks incomplete. Recreating...$(DEF_COLOR)"; \
-			rm -rf "$(GTEST_DIR)"; \
-		fi; \
-		if [ ! -d "$(GTEST_DIR)" ]; then \
-			git clone --depth 1 --branch v1.14.0 $(GTEST_REPO) $(GTEST_DIR); \
-		fi; \
-		cd $(GTEST_DIR) && mkdir -p build && cd build && \
-		cmake -DCMAKE_CXX_STANDARD=20 .. && \
-		make -j4; \
-		echo "$(GREEN)Google Test/Mock built successfully$(DEF_COLOR)"; \
-	else \
-		echo "$(GREEN)Google Test/Mock already built$(DEF_COLOR)"; \
-	fi
+	@test -f "$(GTEST_LIB)" -a -f "$(GTEST_MAIN_LIB)" -a -f "$(GMOCK_LIB)" || { \
+		echo "GoogleTest/Mock is not prepared. Run make deps-gtest explicitly with network access, or provide a prepared GTEST_DIR." >&2; exit 1; }
+
+# Explicit, opt-in setup. Never deletes an incomplete existing checkout.
+deps-gtest:
+	@set -e; \
+	if [ ! -d "$(GTEST_DIR)" ]; then \
+		git clone --depth 1 --branch v1.14.0 "$(GTEST_REPO)" "$(GTEST_DIR)"; \
+	fi; \
+	test -f "$(GTEST_DIR)/CMakeLists.txt" || { echo "Existing GoogleTest directory is incomplete; preserve and inspect it." >&2; exit 1; }; \
+	cmake -S "$(GTEST_DIR)" -B "$(GTEST_DIR)/build" -DCMAKE_CXX_STANDARD=20; \
+	$(MAKE) -C "$(GTEST_DIR)/build"
+
+$(GTEST_LIB) $(GTEST_MAIN_LIB) $(GMOCK_LIB): | check_gtest
+	@test -f "$@"
+
+$(TEST_OBJS): | check_gtest
+.PHONY: deps-gtest
 
 test: check_gtest $(TEST_BINARY)
 	@echo "$(CYAN)Running tests...$(DEF_COLOR)"
@@ -146,7 +156,7 @@ $(TEST_BINARY): $(TESTABLE_OBJS) $(TEST_OBJS) $(CJSON_LIB) $(GTEST_LIB) $(GTEST_
 	@chmod +x $@
 	@echo "$(GREEN)Test binary created: $(TEST_BINARY)$(DEF_COLOR)"
 
-$(TEST_OBJDIR)/%.o: $(TEST_DIR)/%.cpp | $(TEST_OBJDIR) $(TEST_DEPDIR)
+$(TEST_OBJDIR)/%.o: $(TEST_DIR)/%.cpp Makefile | $(TEST_OBJDIR) $(TEST_DEPDIR)
 	@mkdir -p $(dir $@)
 	@mkdir -p $(dir $(TEST_DEPDIR)/$*.d)
 	@$(CXX) $(TEST_CXXFLAGS) $(DEPFLAGS) -MF $(TEST_DEPDIR)/$*.d -c $< -o $@
@@ -166,7 +176,6 @@ clean:
 
 fclean: clean
 	@echo "$(RED)Cleaning binaries...$(DEF_COLOR)"
-	@rm -rf $(LIB_DIR)
 	@rm -f $(NAME) $(TEST_BINARY)
 	@rm -rf $(TEST_OBJDIR)
 	@rm -f $(NAME) run_tests_debug run_tests_release
@@ -175,7 +184,9 @@ cleanlibs:
 	@echo "$(RED)Cleaning libraries...$(DEF_COLOR)"
 	@rm -rf $(LIB_DIR)
 
-re: fclean all
+re:
+	@$(MAKE) fclean
+	@$(MAKE) all
 
 -include $(DEPS)
 -include $(TEST_DEPS)

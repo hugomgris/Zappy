@@ -27,7 +27,7 @@ THIRD_PARTY_PATH    := third_party
 OPENSSL_SRC_DIR     := $(THIRD_PARTY_PATH)/openssl
 OPENSSL_INSTALL_DIR := $(THIRD_PARTY_PATH)/openssl_install
 OPENSSL_BUILD_DIR   := $(THIRD_PARTY_PATH)/openssl_build
-OPENSSL_DIR         ?= $(OPENSSL_BUILD_DIR)
+OPENSSL_DIR         ?= /usr
 
 CJSON_DIR := $(THIRD_PARTY_PATH)/cJSON
 CJSON_SRC := $(CJSON_DIR)/cJSON.c
@@ -45,12 +45,12 @@ DEP = $(addsuffix .d, $(basename $(OBJ)))
 #########
 
 #########
-$(OBJ_DIR)/%.o: %.c
+$(OBJ_DIR)/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	${CC} -MMD $(CFLAGS) -Isrcs/parse_arg -Isrcs/server -c $< -o $@
 
 
-all: .gitignore create_cert check_openssl
+all: create_cert check_openssl
 	$(MAKE) $(NAME) CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
 
 $(NAME): $(OBJ) $(CJSON_LIB) Makefile
@@ -58,7 +58,7 @@ $(NAME): $(OBJ) $(CJSON_LIB) Makefile
 	@echo "EVERYTHING DONE  "
 #	@./.add_path.sh
 
-$(CJSON_OBJ): $(CJSON_SRC)
+$(CJSON_OBJ): $(CJSON_SRC) Makefile
 	@mkdir -p $(OBJ_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -76,8 +76,6 @@ clean:
 
 fclean: clean
 	$(RM) $(NAME)
-	cd $(OPENSSL_SRC_DIR) && [ -f Makefile ] && make clean || true
-	rm -rf $(OPENSSL_INSTALL_DIR)
 	@echo "EVERYTHING REMOVED   "
 
 sanitize: fclean
@@ -163,22 +161,11 @@ compile_ssl:
 	cp -r $(OPENSSL_INSTALL_DIR)/include/. $(OPENSSL_BUILD_DIR)/include
 	@echo "OPENSSL DONE  "
 
+# Normal builds never download or replace dependencies.
 check_openssl:
-	@if [ "$(OPENSSL_DIR)" != "$(OPENSSL_BUILD_DIR)" ]; then \
-		echo "✓ Using external OpenSSL at $(OPENSSL_DIR)"; \
-	elif [ ! -f "$(OPENSSL_BUILD_DIR)/lib/libssl.a" ] || [ ! -f "$(OPENSSL_BUILD_DIR)/lib/libcrypto.a" ]; then \
-		echo "⚠️  OpenSSL libraries incomplete or missing. Rebuilding..."; \
-		$(MAKE) compile_ssl; \
-	else \
-		LIBSSL_SIZE=$$(stat -f%z "$(OPENSSL_BUILD_DIR)/lib/libssl.a" 2>/dev/null || stat -c%s "$(OPENSSL_BUILD_DIR)/lib/libssl.a" 2>/dev/null || echo 0); \
-		LIBCRYPTO_SIZE=$$(stat -f%z "$(OPENSSL_BUILD_DIR)/lib/libcrypto.a" 2>/dev/null || stat -c%s "$(OPENSSL_BUILD_DIR)/lib/libcrypto.a" 2>/dev/null || echo 0); \
-		if [ "$$LIBSSL_SIZE" -lt 100000 ] || [ "$$LIBCRYPTO_SIZE" -lt 100000 ]; then \
-			echo "⚠️  OpenSSL libraries appear corrupted or too small. Rebuilding..."; \
-			$(MAKE) compile_ssl; \
-		else \
-			echo "✓ OpenSSL dependencies OK"; \
-		fi; \
-	fi
+	@test -r "$(OPENSSL_DIR)/include/openssl/ssl.h" || { \
+		echo "OpenSSL headers missing under $(OPENSSL_DIR). Install the system development package or set OPENSSL_DIR to a prepared prefix." >&2; exit 1; }
+
 
 
 -include $(DEP)
