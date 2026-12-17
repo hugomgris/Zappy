@@ -143,11 +143,15 @@ ServerMessage MessageParser::parse(const std::string& raw) {
 		}
 	}
 
-	const std::string depPrefix = "deplacement: ";
-	if (line.rfind(depPrefix, 0) == 0) {
-		msg.type = MsgType::Event;
-		msg.cmd = "deplacement";
-		msg.status = trim(line.substr(depPrefix.size()));
+	// Subject spelling plus compatibility with this server's legacy colon form.
+	for (const std::string& prefix : {std::string("deplacement "), std::string("deplacement: ")}) {
+		if (line.rfind(prefix, 0) != 0) continue;
+		auto direction = parseInt(trim(line.substr(prefix.size())), 1, 7);
+		if (direction && (*direction % 2) == 1) {
+			msg.type = MsgType::Event;
+			msg.cmd = "deplacement";
+			msg.status = std::to_string(*direction);
+		}
 		return msg;
 	}
 

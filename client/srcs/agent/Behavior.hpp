@@ -129,6 +129,7 @@ class Behavior {
 		void refreshInventory();
 
 		void onBroadcast(const ServerMessage& msg);
+		void onDisplacement(int sourceDirection);
 		void onAbandonedReply(const std::string& command, const ServerMessage& msg);
 
 		AIState getState() const { return _aiState; }

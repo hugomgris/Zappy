@@ -51,6 +51,9 @@ class Sender {
 
 		// Abandon callbacks, not the ordered replies still owed by the server.
 		void cancelAll();
+		// Spatial invalidation is not a command failure: detach callbacks silently,
+		// retain their FIFO slots, and preserve independent fork/connect_nbr work.
+		void abandonSpatialCommands();
 		std::size_t pendingCount() const { return _pending.size(); }
 		bool hasFailed() const { return _failed; }
 		bool awaitingIncantation() const {

@@ -88,9 +88,58 @@ void Behavior::onAbandonedReply(const std::string& command, const ServerMessage&
 			_pendingLevelUp = false;
 		}
 	}
+	if (msg.isOk() && (command == "avance" || command == "gauche" || command == "droite") &&
+		!_isLeader && (_aiState == AIState::MovingToRally || _aiState == AIState::Rallying) &&
+		(command == "avance" || _broadcastDirection != 0)) {
+		_broadcastDirection = -1;
+		_hereSent = false;
+		_waitingForBroadcast = true;
+		_isRallying = false;
+		_aiState = AIState::MovingToRally;
+	}
 	clearNavPlan();
 	setVisionStale();
 	setInventoryStale();
+}
+
+void Behavior::onDisplacement(int sourceDirection) {
+	if (sourceDirection < 1 || sourceDirection > 7 || sourceDirection % 2 == 0) return;
+
+	// K names the side the push came FROM. Move one tile in the opposite
+	// direction without rotating the victim. Wire order includes prior turns.
+	int pushFacing = (static_cast<int>(_state.player.orientation) +
+		(13 - sourceDirection) / 2) % 4;
+	if (_state.mapWidth > 0 && _state.mapHeight > 0) {
+		static constexpr int dx[] = {0, 1, 0, -1};
+		static constexpr int dy[] = {-1, 0, 1, 0};
+		_state.player.x = (_state.player.x + dx[pushFacing] + _state.mapWidth) % _state.mapWidth;
+		_state.player.y = (_state.player.y + dy[pushFacing] + _state.mapHeight) % _state.mapHeight;
+	}
+
+	// Do not run obsolete failure callbacks here: some change the FSM or send
+	// DONE. Already-sent commands still execute; their replies must drain FIFO.
+	_sender.abandonSpatialCommands();
+	_commandInFlight = false;
+	AIState previous = _aiState;
+	if (_pendingLevelUp && !_sender.awaitingIncantation()) {
+		if (_state.player.level < 8) ++_state.player.level;
+		_pendingLevelUp = false;
+	}
+	disbandRally(false);
+	_stonesPlaced = false;
+	_incantationReady = false;
+	_readyForIncantation = false;
+	_readyForIncantationTime = 0;
+	_shouldStopMoving = false;
+	_state.vision.clear();
+	setVisionStale();
+	setInventoryStale();
+
+	// Fork/hatch callbacks do not depend on the old tile. Keep their bookkeeping.
+	if (previous == AIState::Forking || previous == AIState::WaitingForHatch)
+		_aiState = previous;
+	else
+		_aiState = (_state.player.food() < FOOD_SAFE) ? AIState::CollectFood : AIState::CollectStones;
 }
 
 void Behavior::disbandRally(bool wasLeader) {
@@ -821,7 +870,7 @@ void Behavior::tickMovingToRally(int64_t nowMs) {
 	}
 
     if (_broadcastDirection == -1) {
-        if (hasCommandInFlight()) return;
+        if (hasCommandInFlight() || _waitingForBroadcast) return;
 
 		auto plan = Navigator::explorationStep(_explorationStep);
 		_navPlan.assign(plan.begin(), plan.end());
@@ -915,6 +964,12 @@ void Behavior::tickRallying(int64_t nowMs) {
 			_aiState = AIState::MovingToRally;
 			return;
 		}
+		if (!_hereSent && _sender.pendingCount() == 0 && !_commandInFlight) {
+			_hereSent = true;
+			_commandInFlight = true;
+			_sender.sendBroadcast("HERE:" + _teamName + ":" + std::to_string(_state.player.level));
+			_sender.expect("broadcast", [this](const ServerMessage&) { _commandInFlight = false; });
+		}
 		return;
 	}
 
@@ -925,6 +980,13 @@ void Behavior::tickRallying(int64_t nowMs) {
 
 	const auto& req = levelReq(_state.player.level);
 	if (_peerConfirmedCount >= req.players - 1) {
+		// Anonymous HERE messages cannot prove distinct senders. Also require
+		// enough physical players in refreshed vision before starting the grace.
+		if (_state.playersOnCurrentTile() < req.players) {
+			_incantationReady = false;
+			setVisionStale();
+			return;
+		}
 		if (!_incantationReady) {
 			_incantationReady = true;
 			_readyForIncantationTime = nowMs;
@@ -1040,7 +1102,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 	const std::string& text = msg.messageText.value();
 	int direction = msg.broadcastDirection.value_or(-1);
 
-	if (text.empty()) return;
+	if (text.empty() || direction < 0 || direction > 8) return;
 
 	Logger::debug("Behavior::onBroadcast: dir=" + std::to_string(direction) +
 		" msg='" + text + "'");
@@ -1096,16 +1158,12 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 			_isRallying = false;
 			_aiState = AIState::Rallying;
 			
-			if (!_hereSent) {
-				Logger::info("SENDING HERE for team " + team + " and level " + std::to_string(level));
-				
-				_hereSent = true;
-				_sender.sendBroadcast("HERE:" + _teamName + ":" + std::to_string(_state.player.level));
-				_sender.expect("broadcast", [this](const ServerMessage&) {});
-			}
+			// HERE is sent from tickRallying only after old replies have drained.
+			// An already-sent avance may still move us away from this tile.
 			return;
 		}
 		
+		_hereSent = false;
 		_broadcastDirection = direction;
     	_broadcastReceivedFacing = _state.player.orientation;
 		_waitingForBroadcast = false;
@@ -1167,7 +1225,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 	}
 
 	if (text.rfind("HERE:", 0) == 0) {
-		if (!_isLeader || _aiState == AIState::Incantating) return;
+		if (direction != 0 || !_isLeader || _aiState == AIState::Incantating) return;
 		
 		std::string rest = text.substr(5);
 		size_t colonPos = rest.find(':');

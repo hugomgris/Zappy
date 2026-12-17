@@ -208,3 +208,13 @@ test-broadcast-steering: $(BROADCAST_REGRESSION)
 	./$(BROADCAST_REGRESSION)
 
 .PHONY: test-broadcast-steering
+
+# Dependency-free displacement/rally recovery suite.
+DISPLACEMENT_REGRESSION := $(OBJDIR)/displacement_recovery_regression
+$(DISPLACEMENT_REGRESSION): tests/regression/displacement_recovery_test.cpp tests/regression/displacement_cases.hpp $(TESTABLE_OBJS)
+	$(CXX) $(CXXFLAGS) $(filter-out %.hpp,$^) -o $@ $(LDFLAGS)
+
+test-displacement-recovery: $(DISPLACEMENT_REGRESSION)
+	./$(DISPLACEMENT_REGRESSION)
+
+.PHONY: test-displacement-recovery

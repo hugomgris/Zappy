@@ -129,6 +129,12 @@ void Sender::cancelAll() {
 	}
 }
 
+void Sender::abandonSpatialCommands() {
+	for (auto& p : _pending) {
+		if (p.cmd != "fork" && p.cmd != "connect_nbr") p.callback = {};
+	}
+}
+
 void Sender::resetConnection() {
 	_pending.clear();
 	_failed = false;
