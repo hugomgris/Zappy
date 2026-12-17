@@ -20,10 +20,17 @@ class Sender {
 		std::deque<PendingCommand>	_pending;
 		std::function<void(const std::string&, const ServerMessage&)> _abandonedReply;
 		bool _failed = false;
+		struct QueuedCommand { std::string line; std::function<void(const ServerMessage&)> callback; };
+		std::deque<QueuedCommand> _outbox;
+		bool _pumping = false;
+		unsigned _dispatchDepth = 0;
+		void pump();
 
 		Result sendLine(const std::string& line);
 
 	public:
+		static constexpr std::size_t WINDOW = 10;
+		static constexpr std::size_t LOCAL_QUEUE = 64;
 		explicit Sender(PlainClient& client);
 		virtual ~Sender() = default;
 
@@ -44,6 +51,13 @@ class Sender {
 		Result sendIncantation();
 		Result sendFork();
 		Result sendConnectNbr();
+
+		// WouldBlock means no ownership was accepted; caller retains the work.
+		virtual Result submit(const std::string& line, std::function<void(const ServerMessage&)> callback);
+		std::size_t queuedCount() const { return _outbox.size(); }
+		bool idle() const { return _pending.empty() && _outbox.empty(); }
+		void discardQueuedNavigation();
+		void invalidate() { _failed = true; }
 
 		virtual void expect(const std::string& cmd, std::function<void(const ServerMessage&)> callback);
 		void processResponse(const ServerMessage& msg);

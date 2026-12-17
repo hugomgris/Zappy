@@ -92,7 +92,7 @@ static void fullWindow() {
         CHECK(s.sendAvance().ok()); s.expect("avance", [](const ServerMessage&) {});
     }
     CHECK(c.sent == 10); CHECK(!s.sendAvance().ok()); CHECK(c.sent == 10);
-    CHECK(s.hasFailed());
+    CHECK(!s.hasFailed());
 }
 static void failedWrite() {
     FakeClient c; c.fail = true; Sender s(c);

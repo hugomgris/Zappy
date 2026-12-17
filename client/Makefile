@@ -228,3 +228,12 @@ test-hatch-timing: $(HATCH_REGRESSION)
 	./$(HATCH_REGRESSION)
 
 .PHONY: test-hatch-timing
+
+PIPELINE_REGRESSION := $(OBJDIR)/pipeline_regression
+$(PIPELINE_REGRESSION): tests/regression/pipeline_test.cpp tests/regression/pipeline_cases.hpp $(TESTABLE_OBJS)
+	$(CXX) $(CXXFLAGS) $(filter-out %.hpp,$^) -o $@ $(LDFLAGS)
+
+test-pipeline: $(PIPELINE_REGRESSION)
+	./$(PIPELINE_REGRESSION)
+
+.PHONY: test-pipeline

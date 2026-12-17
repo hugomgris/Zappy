@@ -98,6 +98,10 @@ class Behavior {
 		static constexpr int 		MAX_PENDING_EGGS		= 2;
 		static constexpr int64_t	FORK_COOLDOWN_MS	= 60000;
 
+		bool _navBatchActive = false;
+		std::deque<std::pair<std::string, std::function<void(const ServerMessage&)>>> _deferred;
+		void submitCommand(const std::string& line, std::function<void(const ServerMessage&)> cb);
+		void reconcileMovement(const std::string& command);
 		void executeNavCmd(NavCmd cmd);
 
 		void disbandRally(bool wasLeader);
@@ -137,7 +141,10 @@ class Behavior {
 
 		void setAIState(AIState s) { _aiState = s; }
 		void setInventoryStale() { _staleInventory = true; }
-		void clearNavPlan()      { _navPlan.clear(); _navTarget.clear(); }
+		void clearNavPlan()      {
+			_navPlan.clear(); _navTarget.clear(); _navBatchActive = false;
+			_sender.discardQueuedNavigation();
+		}
 
 		void computeMissingStones();
 		VisionTile getNearestTileWithNeededResource();

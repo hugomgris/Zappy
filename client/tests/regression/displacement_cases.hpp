@@ -110,13 +110,16 @@ inline void latePickup() {
 inline void navigationPlanDiscarded() {
     Fixture t;t.fresh();t.world.player.inventory.nourriture=0;
     VisionTile food;food.localX=-1;food.localY=2;food.items={"nourriture"};t.world.vision={VisionTile{},food};
-    t.behavior.tickCollectFood();DC_CHECK(t.peer.sent.back()=="gauche\n");
+    t.behavior.tickCollectFood();DC_CHECK(t.peer.sent.front()=="gauche\n");
+    DC_CHECK(t.sender.pendingCount()==5); // Already-sent batch must drain.
     t.behavior.onDisplacement(1);t.sender.processResponse(response());
     DC_CHECK(t.world.player.orientation==Orientation::W);
+    while(t.sender.pendingCount())t.sender.processResponse(response());
+    DC_CHECK(t.world.player.x==9&&t.world.player.y==9&&t.world.player.orientation==Orientation::N);
     t.behavior.tick(100);DC_CHECK(t.peer.sent.back()=="voir\n");
     // Old target and queued forwards must not survive the refresh.
     t.vision();t.behavior.tick(101);DC_CHECK(t.peer.sent.back()=="inventaire\n");
-    t.inventory();t.behavior.tick(102);DC_CHECK(t.peer.sent.back()=="droite\n");
+    t.inventory();auto before=t.peer.sent.size();t.behavior.tick(102);DC_CHECK(t.peer.sent.at(before)=="droite\n");
 }
 inline void repeatedPushes() {
     Fixture t;t.sender.expect("droite",[](const ServerMessage&){throw std::runtime_error("obsolete callback");});
