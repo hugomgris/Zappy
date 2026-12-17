@@ -61,14 +61,14 @@ def displacement_route():
         peer.sendall(b"{player linemate, , , }\n")
         expect(stream,b"voir\n"); peer.sendall(b"{player, , , }\n")
         expect(stream,b"inventaire\n"); peer.sendall(INVENTORY)
-        expect(stream,b"droite\n")
+        expect(stream,b"droite\n"); expect(stream,b"avance\n")
         # Legacy spelling remains accepted. The old turn still owns its reply.
         peer.sendall(b"deplacement: 7\n"); quiet(peer)
-        peer.sendall(b"ok\n")
+        peer.sendall(b"ok\nok\n")
         expect(stream,b"voir\n"); peer.sendall(b"{player, , , }\n")
         expect(stream,b"inventaire\n")
         log.seek(0); output=log.read()
-        assert "at x=9, y=1" in output, output
+        assert "at x=0, y=1" in output, output
     print("PASS displacement routes through Agent, drains old vision/turn and refreshes")
 
 def arrival_waits_for_old_move():

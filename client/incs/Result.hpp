@@ -9,7 +9,8 @@ enum class ErrorCode {
 	IoError,
 	NetworkError,
 	ProtocolError,
-	InternalError
+	InternalError,
+	WouldBlock
 };
 
 struct Result {

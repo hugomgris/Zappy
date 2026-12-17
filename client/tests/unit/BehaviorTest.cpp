@@ -24,13 +24,29 @@ class FakeSender : public Sender {
             return Result::success();
         }
 
+        std::deque<std::pair<std::string, std::function<void(const ServerMessage&)>>> submitted;
+        Result submit(const std::string& line, std::function<void(const ServerMessage&)> cb) override {
+            submitted.push_back({line, std::move(cb)});
+            if (submitted.size() == 1) {
+                lastCmd = line;
+                lastCallback = submitted.front().second;
+            }
+            return Result::success();
+        }
         void expect(const std::string&,
                     std::function<void(const ServerMessage&)> cb) override {
             lastCallback = cb;
         }
 
         void fireCallback(const ServerMessage& msg) {
-            if (lastCallback) lastCallback(msg);
+            auto callback = lastCallback;
+            if (!submitted.empty()) submitted.pop_front();
+            lastCallback = {};
+            if (callback) callback(msg);
+            if (!submitted.empty()) {
+                lastCmd = submitted.front().first;
+                lastCallback = submitted.front().second;
+            }
         }
 };
 

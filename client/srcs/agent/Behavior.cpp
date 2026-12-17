@@ -63,10 +63,7 @@ Behavior::Behavior(Sender& sender, WorldState& state, std::string& teamName) : _
 	});
 }
 
-void Behavior::onAbandonedReply(const std::string& command, const ServerMessage& msg) {
-	// A discarded plan cannot undo a command already executed on the server.
-	// Keep dead reckoning coherent, but never resume the discarded plan.
-	if (msg.isOk()) {
+void Behavior::reconcileMovement(const std::string& command) {
 		int orientation = static_cast<int>(_state.player.orientation);
 		if (command == "gauche")
 			_state.player.orientation = static_cast<Orientation>((orientation + 3) % 4);
@@ -83,7 +80,15 @@ void Behavior::onAbandonedReply(const std::string& command, const ServerMessage&
 				_state.player.x = (_state.player.x % _state.mapWidth + _state.mapWidth) % _state.mapWidth;
 			if (_state.mapHeight > 0)
 				_state.player.y = (_state.player.y % _state.mapHeight + _state.mapHeight) % _state.mapHeight;
-		} else if (command == "incantation" && _pendingLevelUp) {
+		}
+}
+
+void Behavior::onAbandonedReply(const std::string& command, const ServerMessage& msg) {
+	// A discarded plan cannot undo a command already executed on the server.
+	// Keep dead reckoning coherent, but never resume the discarded plan.
+	if (msg.isOk()) {
+		reconcileMovement(command);
+		if (command == "incantation" && _pendingLevelUp) {
 			if (_state.player.level < 8) ++_state.player.level;
 			_pendingLevelUp = false;
 		}
@@ -118,6 +123,7 @@ void Behavior::onDisplacement(int sourceDirection) {
 
 	// Do not run obsolete failure callbacks here: some change the FSM or send
 	// DONE. Already-sent commands still execute; their replies must drain FIFO.
+	std::erase_if(_deferred, [](const auto& q) { return q.first != "fork" && q.first != "connect_nbr"; });
 	_sender.abandonSpatialCommands();
 	_commandInFlight = false;
 	AIState previous = _aiState;
@@ -166,8 +172,7 @@ void Behavior::disbandRally(bool wasLeader) {
 		int levelAtDisband = _state.player.level;
 		_ignoreDone = false;
 		_commandInFlight = true;
-		_sender.sendBroadcast("DONE:" + _teamName + ":" + std::to_string(levelAtDisband));
-		_sender.expect("broadcast", [this](const ServerMessage&) {
+		submitCommand(std::string("broadcast ") + "DONE:" + _teamName + ":" + std::to_string(levelAtDisband), [this](const ServerMessage&) {
 			_commandInFlight = false;
 		});
 
@@ -180,96 +185,61 @@ void Behavior::disbandRally(bool wasLeader) {
 	}
 }
 
-void Behavior::executeNavCmd(NavCmd cmd) {
+void Behavior::submitCommand(const std::string& line, std::function<void(const ServerMessage&)> cb) {
+	auto result = _sender.submit(line, cb);
+	if (result.code == ErrorCode::WouldBlock) {
+		// One FSM barrier normally suffices; reserve bounded asynchronous headroom.
+		if (_deferred.size() == 16) { _sender.invalidate(); return; }
+		_deferred.push_back({line, std::move(cb)});
+	} else if (!result.ok()) {
+		_sender.invalidate();
+	}
+}
+
+void Behavior::executeNavCmd(NavCmd first) {
+	_navPlan.push_front(first);
+	_navBatchActive = true;
 	_commandInFlight = true;
-
-	switch (cmd) {
-		case NavCmd::Forward:
-			_sender.sendAvance();
-			_sender.expect("avance", [this](const ServerMessage& msg) {
-				_commandInFlight = false;
-				if (msg.isOk()) {
-					switch (_state.player.orientation) {
-						case Orientation::N: _state.player.y--; break;
-						case Orientation::E: _state.player.x++; break;
-						case Orientation::S: _state.player.y++; break;
-						case Orientation::W: _state.player.x--; break;
-						default: break;
-					}
-
-					_state.player.x = ((_state.player.x % _state.mapWidth)  + _state.mapWidth)  % _state.mapWidth;
-                    _state.player.y = ((_state.player.y % _state.mapHeight) + _state.mapHeight) % _state.mapHeight;
-
-					Logger::info("Client executed FORWARD while in state [" +
-								std::to_string(static_cast<int>(_aiState)) + "] and is now at position x=" +
-								std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y) +
-								"with orientation [" + std::to_string(static_cast<int>(_state.player.orientation)) + "]");
-
-					setVisionStale();
-				} else {
-					clearNavPlan();
-					setVisionStale();
-				}
-			});
-			break;
-
-		case NavCmd::TurnLeft:
-			_sender.sendGauche();
-			_sender.expect("gauche", [this](const ServerMessage& msg) {
-				_commandInFlight = false;
-				if (msg.isOk()) {
-					switch (_state.player.orientation) {
-						case Orientation::N: _state.player.orientation = Orientation::W; break;
-						case Orientation::E: _state.player.orientation = Orientation::N; break;
-						case Orientation::S: _state.player.orientation = Orientation::E; break;
-						case Orientation::W: _state.player.orientation = Orientation::S; break;
-						default: break;
-					}
-
-					Logger::info("Client executed GAUCHE while in state [" +
-								std::to_string(static_cast<int>(_aiState)) + "] and is now at position x=" +
-								std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y) +
-								"with orientation [" + std::to_string(static_cast<int>(_state.player.orientation)) + "]");
-
-					setVisionStale();
-				} else {
-					clearNavPlan();
-					setVisionStale();
-				}
-			});
-			break;
-
-		case NavCmd::TurnRight:
-			_sender.sendDroite();
-			_sender.expect("droite", [this](const ServerMessage& msg) {
-				_commandInFlight = false;
-				if (msg.isOk()) {
-					switch (_state.player.orientation) {
-						case Orientation::N: _state.player.orientation = Orientation::E; break;
-						case Orientation::E: _state.player.orientation = Orientation::S; break;
-						case Orientation::S: _state.player.orientation = Orientation::W; break;
-						case Orientation::W: _state.player.orientation = Orientation::N; break;
-						default: break;
-					}
-
-					Logger::info("Client executed DROITE while in state [" +
-								std::to_string(static_cast<int>(_aiState)) + "] and is now at position x=" +
-								std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y) +
-								"with orientation [" + std::to_string(static_cast<int>(_state.player.orientation)) + "]");
-
-					setVisionStale();
-				} else {
-					clearNavPlan();
-					setVisionStale();
-				}
-			});
-			break;
+	while (!_navPlan.empty() && _sender.queuedCount() < 32 && !_sender.hasFailed()) {
+		NavCmd cmd = _navPlan.front();
+		std::string line = cmd == NavCmd::Forward ? "avance" : cmd == NavCmd::TurnLeft ? "gauche" : "droite";
+		auto result = _sender.submit(line, [this, line](const ServerMessage& msg) {
+			_commandInFlight = false;
+			if (msg.isOk()) {
+				reconcileMovement(line);
+				setVisionStale();
+			} else {
+				_sender.abandonSpatialCommands();
+				clearNavPlan();
+				setVisionStale();
+				setInventoryStale();
+			}
+		});
+		if (!result.ok()) break; // Unaccepted work stays in the plan.
+		_navPlan.pop_front();
 	}
 }
 
 void Behavior::tick(int64_t nowMs) {
 	_lastTickMs = nowMs;
-	if (hasCommandInFlight() || _sender.pendingCount() != 0) return;
+	while (!_deferred.empty()) {
+		auto& entry = _deferred.front();
+		auto result = _sender.submit(entry.first, entry.second);
+		if (result.code == ErrorCode::WouldBlock) break;
+		_deferred.pop_front();
+		if (!result.ok()) { _sender.invalidate(); return; }
+	}
+	if (_navBatchActive) {
+		if (!_navPlan.empty() && _sender.queuedCount() < 32) {
+			auto next = _navPlan.front(); _navPlan.pop_front();
+			executeNavCmd(next);
+		}
+		if (_sender.idle() && _navPlan.empty()) {
+			_navBatchActive = false;
+			_commandInFlight = false;
+		}
+	}
+	if (hasCommandInFlight() || !_sender.idle() || !_deferred.empty()) return;
 
 	if (nowMs - _lastInventoryRefreshMs > 5000) {
 		_lastInventoryRefreshMs = nowMs;
@@ -316,8 +286,7 @@ void Behavior::refreshVision() {
 	if (_commandInFlight) return; 
 
 	_commandInFlight = true;
-	_sender.sendVoir();
-	_sender.expect("voir", [this](const ServerMessage& msg) {
+	submitCommand("voir", [this](const ServerMessage& msg) {
 		_commandInFlight = false;
 		if (msg.vision.has_value()) {
 			_state.vision = msg.vision.value();
@@ -341,8 +310,7 @@ void Behavior::refreshInventory() {
 	if (_commandInFlight) return;
 
 	_commandInFlight = true;
-	_sender.sendInventaire();
-	_sender.expect("inventaire", [this](const ServerMessage& msg) {
+	submitCommand("inventaire", [this](const ServerMessage& msg) {
 		_commandInFlight = false;
 		if (msg.inventory.has_value()) {
 			Logger::info("Refreshed inventory in state [" + std::to_string(static_cast<int>(_aiState)) + "] at x=" + std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y) + ": " + msg.raw);
@@ -364,8 +332,7 @@ void Behavior::tickCollectFood() {
 		if (_state.countItemOnCurrentTile("nourriture") > 0) {
 			clearNavPlan();
 			_commandInFlight = true;
-			_sender.sendPrend("nourriture");
-			_sender.expect("prend nourriture", [this](const ServerMessage& msg) {
+			submitCommand("prend nourriture", [this](const ServerMessage& msg) {
 				_commandInFlight = false;
 				if (msg.isOk()) {
 					_state.player.inventory.nourriture++;
@@ -421,8 +388,7 @@ void Behavior::tickCollectFood() {
 				std::to_string(_state.player.inventory.nourriture));
 		clearNavPlan();
 		_commandInFlight = true;
-		_sender.sendPrend("nourriture");
-		_sender.expect("prend nourriture", [this](const ServerMessage& msg) {
+		submitCommand("prend nourriture", [this](const ServerMessage& msg) {
 			_commandInFlight = false;
 			if (msg.isOk()) {
 				_state.player.inventory.nourriture++;
@@ -528,8 +494,7 @@ void Behavior::tickCollectStones() {
 		if (_state.countItemOnCurrentTile(stone)) {
 			clearNavPlan();
 			_commandInFlight = true;
-			_sender.sendPrend(stone);
-			_sender.expect("prend " + stone, [this](const ServerMessage& msg) {
+			submitCommand("prend " + stone, [this](const ServerMessage& msg) {
 				_commandInFlight = false;
 				if (msg.isOk()) setInventoryStale();
 				setVisionStale();
@@ -540,8 +505,7 @@ void Behavior::tickCollectStones() {
 
 	if (_state.player.food() < FOOD_SAFE && _state.countItemOnCurrentTile("nourriture")) {
 		_commandInFlight = true;
-		_sender.sendPrend("nourriture");
-		_sender.expect("prend nourriture", [this](const ServerMessage& msg) {
+		submitCommand("prend nourriture", [this](const ServerMessage& msg) {
 			_commandInFlight = false;
 			if (msg.isOk()) {
 				_state.player.inventory.nourriture++;
@@ -657,8 +621,7 @@ void Behavior::tickLeading(int64_t nowMs) {
 		Logger::info("Leader sending RALLY  for team " + _teamName + " and level " + std::to_string(_state.player.level) + " from position x=" +
 					std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y));
 
-		_sender.sendBroadcast("RALLY:" + _teamName + ":" + std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce));
-		_sender.expect("broadcast", [this](const ServerMessage&) {
+		submitCommand(std::string("broadcast ") + "RALLY:" + _teamName + ":" + std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce), [this](const ServerMessage&) {
 			_commandInFlight = false;
 		});
 		return;
@@ -691,8 +654,7 @@ void Behavior::tickIncantating() {
         auto& tile = _state.vision[0];
         if (tile.countItem("linemate") >= requirements.stones.linemate) {
             _commandInFlight = true;
-            _sender.sendIncantation();
-            _sender.expect("incantation", [this](const ServerMessage& msg) {
+            submitCommand("incantation", [this](const ServerMessage& msg) {
                 if (msg.isInProgress()) return;
                 _commandInFlight = false;
                 if (_pendingLevelUp) {
@@ -720,8 +682,7 @@ void Behavior::tickIncantating() {
 			auto& tile = _state.vision[0];
 			if (tile.countItem("linemate") < 1) {
 				_commandInFlight = true;
-				_sender.sendPose("linemate");
-				_sender.expect("pose linemate", [this](const ServerMessage& msg) {
+				submitCommand("pose linemate", [this](const ServerMessage& msg) {
 					_commandInFlight = false;
 					if (msg.isOk()) {
 						_state.player.inventory.linemate--;
@@ -738,8 +699,7 @@ void Behavior::tickIncantating() {
 				if (requirements.stones.stone_name > 0 && \
 					tile.countItem(#stone_name) < requirements.stones.stone_name) { \
 					_commandInFlight = true; \
-					_sender.sendPose(#stone_name); \
-					_sender.expect("pose " #stone_name, [this](const ServerMessage& msg) { \
+					submitCommand("pose " #stone_name, [this](const ServerMessage& msg) { \
 						_commandInFlight = false; \
 						if (msg.isOk()) { \
 							_state.player.inventory.stone_name--; \
@@ -793,8 +753,7 @@ void Behavior::tickIncantating() {
 
 	Logger::info("Client sending incantation for team " + _teamName + " at level " + std::to_string(_state.player.level));
 
-	_sender.sendIncantation();
-	_sender.expect("incantation", [this](const ServerMessage& msg) {
+	submitCommand("incantation", [this](const ServerMessage& msg) {
 		if (msg.isInProgress()) return;
 
 		_commandInFlight = false;
@@ -865,8 +824,7 @@ void Behavior::tickMovingToRally(int64_t nowMs) {
 
 	if (_state.player.food() < FOOD_SAFE && _state.countItemOnCurrentTile("nourriture")) {
 		_commandInFlight = true;
-		_sender.sendPrend("nourriture");
-		_sender.expect("prend nourriture", [this](const ServerMessage& msg) {
+		submitCommand("prend nourriture", [this](const ServerMessage& msg) {
 			_commandInFlight = false;
 			if (msg.isOk()) _state.player.inventory.nourriture++;
 			setVisionStale();
@@ -942,6 +900,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 		_state.player.level++;
 		Logger::info("Behavior: Rallying level_up — now level " +
 			std::to_string(_state.player.level));
+		_deferred.clear();
 		_sender.cancelAll();
 		_commandInFlight = false;
 		disbandRally(_isLeader);
@@ -972,8 +931,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 		if (!_hereSent && _sender.pendingCount() == 0 && !_commandInFlight) {
 			_hereSent = true;
 			_commandInFlight = true;
-			_sender.sendBroadcast("HERE:" + _teamName + ":" + std::to_string(_state.player.level));
-			_sender.expect("broadcast", [this](const ServerMessage&) { _commandInFlight = false; });
+			submitCommand(std::string("broadcast ") + "HERE:" + _teamName + ":" + std::to_string(_state.player.level), [this](const ServerMessage&) { _commandInFlight = false; });
 		}
 		return;
 	}
@@ -1013,8 +971,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 		Logger::info("Leader sending RALLY  for team " + _teamName + " and level " + std::to_string(_state.player.level) + " from position x=" +
 					std::to_string(_state.player.x) + ", y=" + std::to_string(_state.player.y));
 
-		_sender.sendBroadcast("RALLY:" + _teamName + ":" + std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce));
-		_sender.expect("broadcast", [this](const ServerMessage&) {
+		submitCommand(std::string("broadcast ") + "RALLY:" + _teamName + ":" + std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce), [this](const ServerMessage&) {
 			_commandInFlight = false;
 		});
 		return;
@@ -1033,8 +990,7 @@ void Behavior::tickForking() {
 		std::to_string(_state.player.level) +
 		" food=" + std::to_string(_state.player.food()));
 
-	_sender.sendFork();
-	_sender.expect("fork", [this](const ServerMessage& msg) {
+	submitCommand("fork", [this](const ServerMessage& msg) {
 		_commandInFlight = false;
 		_forkSent        = false;
 
@@ -1073,8 +1029,7 @@ void Behavior::tickWaitingForHatch(int64_t nowMs) {
 	_connectNbrInFlight = true;
 	_commandInFlight = true;
 
-	_sender.sendConnectNbr();
-	_sender.expect("connect_nbr", [this](const ServerMessage& msg) {
+	submitCommand("connect_nbr", [this](const ServerMessage& msg) {
 		_commandInFlight = false;
 		_connectNbrInFlight = false;
 
@@ -1150,6 +1105,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (direction == 0) {
 			Logger::info("Behavior: ON LEADER'S TILE! (direction 0 from server) -> team " +
 							team + " level " + std::to_string(level));
+			_deferred.clear();
 			_sender.cancelAll();
 			_commandInFlight = false;
 			clearNavPlan();
@@ -1189,6 +1145,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 				Logger::info("Responding to rally because enough food:" + std::to_string(_state.player.food())
 								+ " - team " + team + " level " + std::to_string(level));
 				_stonesReady = false;
+				_deferred.clear();
 				_sender.cancelAll();
 				_commandInFlight = false; 
 				clearNavPlan();
@@ -1286,6 +1243,8 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 
 		if (team != _teamName) return;
 		if (level != _state.player.level) return;
+
+		_deferred.clear();
 
 		_sender.cancelAll();
 		_commandInFlight = false;
