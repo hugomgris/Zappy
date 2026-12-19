@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cyrea7ps0whl3"]
 
-[ext_resource type="Script" uid="uid://bmc6g7yjoey70" path="res://scenes/RisoLab.gd" id="1_i0337"]
+[ext_resource type="Script" uid="uid://cphw7tbklm536" path="res://scenes/RisoLab.gd" id="1_i0337"]
 
 [node name="RisoLab" type="Control" unique_id=408683945]
 layout_mode = 3
