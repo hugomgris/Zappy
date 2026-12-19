@@ -19,16 +19,21 @@ const RENDERER_ORDER := ["v2", "v1"]
 const V1_VIEWS := ["final", "raw"]
 const V2_VIEWS := ["final", "cov_ink0", "cov_ink1", "no_ink_mask", "raw"]
 const SCALE_ORDER := [1.0, 0.5]
+const SIZE_ORDER := [1080, 720, 1440]
 
 var _cam_idx := 0
 var _renderer_idx := 0
 var _view_idx := 0
 var _scale_idx := 0
+var _size_idx := 0
 var _show_2d := true
+var _pan_enabled := false
+var _pan_time := 0.0
 
 var _post_processing: SubViewportContainer
 var _compositor: SubViewport
 var _game_viewport: SubViewport
+var _world_env: Environment
 var _camera_rig: Node3D
 var _camera: Camera3D
 var _overlay_2d: Control
@@ -51,9 +56,20 @@ func _ready() -> void:
 	_build_specimens_3d()
 	_build_specimens_2d()
 	_build_hud()
+	_apply_output_size()
 	_apply_camera_preset()
 	_apply_renderer()
 	_update_hud()
+
+
+func _process(delta: float) -> void:
+	if not _pan_enabled:
+		return
+	_pan_time += delta
+	var key: String = CAMERA_ORDER[_cam_idx]
+	var base_target: Vector3 = CAMERA_PRESETS[key]["target"]
+	var offset_x := sin(_pan_time * 0.6) * 2.0
+	_camera_rig.position = base_target + Vector3(offset_x, 0.0, -offset_x * 0.5)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -80,6 +96,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_S:
 			_scale_idx = (_scale_idx + 1) % SCALE_ORDER.size()
 			_game_viewport.scaling_3d_scale = SCALE_ORDER[_scale_idx]
+		KEY_W:
+			_size_idx = (_size_idx + 1) % SIZE_ORDER.size()
+			_apply_output_size()
+		KEY_P:
+			_pan_enabled = not _pan_enabled
+			if not _pan_enabled:
+				_pan_time = 0.0
+				_apply_camera_preset()
 		KEY_F:
 			_show_2d = not _show_2d
 			_overlay_2d.visible = _show_2d
@@ -119,8 +143,8 @@ func _build_viewports() -> void:
 
 	_post_processing = SubViewportContainer.new()
 	_post_processing.name = "PostProcessing"
-	_post_processing.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_post_processing.stretch = true
+	_post_processing.position = Vector2.ZERO
+	_post_processing.stretch = false
 	add_child(_post_processing)
 
 	_compositor = SubViewport.new()
@@ -143,7 +167,8 @@ func _build_viewports() -> void:
 	game_container.add_child(_game_viewport)
 
 	var world_env := WorldEnvironment.new()
-	var env := Environment.new()
+	_world_env = Environment.new()
+	var env := _world_env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(1.0, 1.0, 1.0, 1.0)
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
@@ -325,10 +350,21 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_hud_label = Label.new()
-	_hud_label.position = Vector2(16, 1044)
-	_hud_label.add_theme_font_size_override("font_size", 16)
+	_hud_label.add_theme_font_size_override("font_size", 15)
 	_hud_label.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1, 1.0))
 	layer.add_child(_hud_label)
+
+
+func _apply_output_size() -> void:
+	var sz: int = SIZE_ORDER[_size_idx]
+	_compositor.size = Vector2i(sz, sz)
+	_game_viewport.size = Vector2i(sz, sz)
+	_post_processing.size = Vector2(sz, sz)
+	var win := get_viewport().get_visible_rect().size
+	var fit := minf(win.x / float(sz), win.y / float(sz))
+	_post_processing.scale = Vector2(fit, fit)
+	_v1_material.set_shader_parameter("screen_size", Vector2(sz, sz))
+	_hud_label.position = Vector2(14, win.y - 32)
 
 
 func _apply_camera_preset() -> void:
@@ -342,6 +378,7 @@ func _apply_renderer() -> void:
 	var is_v2: bool = RENDERER_ORDER[_renderer_idx] == "v2"
 	_game_viewport.transparent_bg = is_v2
 	_compositor.transparent_bg = is_v2
+	_world_env.background_color = Color(0.0, 0.0, 0.0, 0.0) if is_v2 else Color(1.0, 1.0, 1.0, 1.0)
 
 	for b in _3d_bindings:
 		(b[0] as MeshInstance3D).material_override = b[2] if is_v2 else b[1]
@@ -370,11 +407,14 @@ func _apply_view_mode() -> void:
 
 
 func _update_hud() -> void:
-	_hud_label.text = "[R] %s  |  [1/2/3] Cam: %s  |  [V] View: %s  |  [S] Scale: %.1f  |  [F] 2D: %s  |  [F12] Capture" % [
+	var sz: int = SIZE_ORDER[_size_idx]
+	_hud_label.text = "[R]%s | [1/2/3]%s | [V]%s | [W]%d | [S]%.1f | [P]Pan:%s | [F]2D:%s | [F12]Cap" % [
 		RENDERER_ORDER[_renderer_idx].to_upper(),
 		CAMERA_ORDER[_cam_idx],
 		_current_views()[_view_idx],
+		sz,
 		SCALE_ORDER[_scale_idx],
+		"ON" if _pan_enabled else "OFF",
 		"ON" if _show_2d else "OFF",
 	]
 
@@ -387,10 +427,9 @@ func _capture_frame() -> void:
 	var cam_name: String = CAMERA_ORDER[_cam_idx]
 	var view_name: String = _current_views()[_view_idx]
 	var scale_val: float = SCALE_ORDER[_scale_idx]
-	var win_size := get_viewport().get_visible_rect().size
-	var size_tag := str(int(win_size.x))
+	var sz: int = SIZE_ORDER[_size_idx]
 
-	var fname := "r0_%s_%s_%s_%s_%.1f.png" % [renderer, view_name, cam_name, size_tag, scale_val]
+	var fname := "r0_%s_%s_%s_%d_%.1f.png" % [renderer, view_name, cam_name, sz, scale_val]
 	var full_path := dir_path.path_join(fname)
 
 	_hud_label.visible = false
@@ -406,8 +445,9 @@ func _capture_frame() -> void:
 		f.store_line("renderer=%s" % renderer)
 		f.store_line("view=%s" % view_name)
 		f.store_line("camera=%s" % cam_name)
-		f.store_line("output_size=%dx%d" % [int(win_size.x), int(win_size.y)])
+		f.store_line("output_size=%dx%d" % [sz, sz])
 		f.store_line("render_scale=%.1f" % scale_val)
+		f.store_line("pan=%s" % str(_pan_enabled))
 		f.store_line("show_2d=%s" % str(_show_2d))
 		f.close()
 	print("[RisoLab] Saved capture: ", full_path)
