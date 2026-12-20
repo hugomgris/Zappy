@@ -210,11 +210,12 @@ func _v2_3d_mat(cov0: float, cov1: float = 0.0) -> ShaderMaterial:
 	return m
 
 
-func _v2_2d_mat(cov0: float, cov1: float = 0.0) -> ShaderMaterial:
+func _v2_2d_mat(cov0: float, cov1: float = 0.0, darkness_as_cov: bool = false) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _v2_2d_shader
 	m.set_shader_parameter("ink0_coverage", cov0)
 	m.set_shader_parameter("ink1_coverage", cov1)
+	m.set_shader_parameter("use_darkness_as_coverage", darkness_as_cov)
 	return m
 
 
@@ -327,7 +328,7 @@ func _build_specimens_2d() -> void:
 	art_rect.position = Vector2(24, 24)
 	art_rect.size = Vector2(140, 140)
 	_overlay_2d.add_child(art_rect)
-	_2d_bindings.append([art_rect, null, _v2_2d_mat(0.85, 0.0)])
+	_2d_bindings.append([art_rect, null, _v2_2d_mat(0.85, 0.0, true)])
 
 	var font: Font = load(FONT_PATH)
 	var sizes := [14, 24, 40]
