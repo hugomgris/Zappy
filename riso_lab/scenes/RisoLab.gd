@@ -20,6 +20,17 @@ const V1_VIEWS := ["final", "raw"]
 const V2_VIEWS := ["final", "cov_ink0", "cov_ink1", "no_ink_mask", "raw"]
 const SCALE_ORDER := [1.0, 0.5]
 const SIZE_ORDER := [1080, 720, 1440]
+const GRAIN_PRESETS := [
+	{"name": "Dry",      "grain": 0.075, "uneven": 0.16},
+	{"name": "ExtraDry", "grain": 0.095, "uneven": 0.26},
+	{"name": "OFF",      "grain": 0.0,   "uneven": 0.0},
+]
+const PALETTES := [
+	{"name": "Pink+Blue",   "i0": Color(1.0, 0.282, 0.690), "i1": Color(0.0, 0.471, 0.749)},
+	{"name": "Red+Teal",    "i0": Color(0.945, 0.314, 0.376), "i1": Color(0.0, 0.514, 0.541)},
+	{"name": "Yellow+Blk",  "i0": Color(1.0, 0.710, 0.110), "i1": Color(0.15, 0.15, 0.17)},
+	{"name": "Orange+Indi", "i0": Color(1.0, 0.424, 0.184), "i1": Color(0.188, 0.208, 0.529)},
+]
 
 var _cam_idx := 0
 var _renderer_idx := 0
@@ -29,6 +40,9 @@ var _size_idx := 0
 var _show_2d := true
 var _pan_enabled := false
 var _pan_time := 0.0
+var _boil_enabled := false
+var _palette_idx := 0
+var _grain_idx := 0
 
 var _post_processing: SubViewportContainer
 var _compositor: SubViewport
@@ -104,6 +118,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not _pan_enabled:
 				_pan_time = 0.0
 				_apply_camera_preset()
+		KEY_B:
+			_boil_enabled = not _boil_enabled
+			_v2_press_material.set_shader_parameter("boil_strength", 0.45 if _boil_enabled else 0.0)
+		KEY_C:
+			_palette_idx = (_palette_idx + 1) % PALETTES.size()
+			var pal: Dictionary = PALETTES[_palette_idx]
+			_v2_press_material.set_shader_parameter("ink0_color", pal["i0"])
+			_v2_press_material.set_shader_parameter("ink1_color", pal["i1"])
+		KEY_G:
+			_grain_idx = (_grain_idx + 1) % GRAIN_PRESETS.size()
+			var gp: Dictionary = GRAIN_PRESETS[_grain_idx]
+			_v2_press_material.set_shader_parameter("paper_grain_amount", gp["grain"])
+			_v2_press_material.set_shader_parameter("ink_unevenness", gp["uneven"])
 		KEY_F:
 			_show_2d = not _show_2d
 			_overlay_2d.visible = _show_2d
@@ -409,14 +436,16 @@ func _apply_view_mode() -> void:
 
 func _update_hud() -> void:
 	var sz: int = SIZE_ORDER[_size_idx]
-	_hud_label.text = "[R]%s | [1/2/3]%s | [V]%s | [W]%d | [S]%.1f | [P]Pan:%s | [F]2D:%s | [F12]Cap" % [
+	_hud_label.text = "[R]%s | [1/2/3]%s | [V]%s | [W]%d | [S]%.1f | [P]Pan:%s | [B]Boil:%s | [G]%s | [C]%s" % [
 		RENDERER_ORDER[_renderer_idx].to_upper(),
 		CAMERA_ORDER[_cam_idx],
 		_current_views()[_view_idx],
 		sz,
 		SCALE_ORDER[_scale_idx],
 		"ON" if _pan_enabled else "OFF",
-		"ON" if _show_2d else "OFF",
+		"ON" if _boil_enabled else "OFF",
+		GRAIN_PRESETS[_grain_idx]["name"],
+		PALETTES[_palette_idx]["name"],
 	]
 
 
