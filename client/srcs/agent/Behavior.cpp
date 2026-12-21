@@ -590,7 +590,7 @@ void Behavior::tickCollectStones() {
 		return;
 	}
 
-	if (_state.player.food() < FOOD_SAFE && _state.visionHasItem("nourriture")) {
+	if (_state.player.food() < foodFollowForLevel(_state.player.level) && _state.visionHasItem("nourriture")) {
 		clearNavPlan();
 		auto tile = _state.nearestTileWithItem("nourriture");
 		if (tile.has_value()) {
@@ -1324,6 +1324,10 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 				Logger::info("Received rally call when in state [" +
 							std::to_string(static_cast<int>(_aiState)) +
 							"] but NOT ENOUGH FOOD:" + std::to_string(_state.player.food()));
+				if (_aiState == AIState::CollectStones) {
+					_aiState = AIState::CollectFood;
+					clearNavPlan();
+				}
 			}
 			return;
 		}
