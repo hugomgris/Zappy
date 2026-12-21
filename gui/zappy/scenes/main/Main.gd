@@ -16,6 +16,7 @@ var _hovered_player: PlayerController = null
 var _hovered_cell: FrameCellController = null
 
 var _shader: ShaderMaterial = null
+var _color_drawer: Control = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -28,6 +29,7 @@ func _ready() -> void:
 	TimeManager.time_value_changed.connect(_on_time_value_changed)
 	
 	_fetch_shader_material()
+	_setup_color_drawer()
 	_on_palette_changed(ColorManager.get_palette())
 	_style_start_button_riso_v2()
 
@@ -204,6 +206,42 @@ func _do_picking_3d(viewport_pos: Vector2) -> void:
 			_hovered_player.unhovered.emit(_hovered_player.get_player_id())
 			_hovered_player = null
 
+func _setup_color_drawer() -> void:
+	var hud := get_node_or_null("HUD")
+	if not hud:
+		return
+	var script_res := load("res://scenes/ui/ColorDrawerOverlay.gd")
+	if not script_res:
+		return
+	_color_drawer = Control.new()
+	_color_drawer.set_script(script_res)
+	_color_drawer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud.add_child(_color_drawer)
+	var colors_cell := get_node_or_null("PostProcessing/Compositor/FrameRoot/Bottom/Colors")
+	if colors_cell and colors_cell.has_signal("color_slot_changed"):
+		colors_cell.color_slot_changed.connect(func(slot_idx: int):
+			_color_drawer.call("set_active_slot", slot_idx)
+		)
+
+func _sync_color_drawer_hover() -> void:
+	if not _color_drawer:
+		return
+	if _hovered_cell != null and _hovered_cell.fixed_animation == "Colors":
+		_color_drawer.call("set_active_slot", _hovered_cell.active_color_slot)
+		# Wait a frame so VBoxContainer layout settles before reading tray rect
+		call_deferred("_position_color_swatches")
+	else:
+		_color_drawer.call("hide_drawer")
+
+func _position_color_swatches() -> void:
+	if not _color_drawer or _hovered_cell == null or _hovered_cell.fixed_animation != "Colors":
+		return
+	var rect4: Vector4 = _hovered_cell.get_swatch_tray_rect_px()
+	if rect4.z <= 0.5:
+		return
+	var pp_pos := post_processing.global_position
+	var r := Rect2(pp_pos.x + rect4.x, pp_pos.y + rect4.y, rect4.z, rect4.w)
+	_color_drawer.call("show_for_tray", r)
 func _update_hover_halftone_rect() -> void:
 	if not _shader:
 		return
@@ -211,12 +249,13 @@ func _update_hover_halftone_rect() -> void:
 		_shader.set_shader_parameter("ui_hover_rect_px", _hovered_cell.get_hovered_rect_px())
 	else:
 		_shader.set_shader_parameter("ui_hover_rect_px", Vector4.ZERO)
+	_sync_color_drawer_hover()
 
 func _fetch_shader_material() -> void:
 	_shader = post_processing.material
 	if _shader:
 		_shader.set_shader_parameter("ui_frame_pitch_px", 2.25)
-		_shader.set_shader_parameter("ui_hover_pitch_px", 3.6)
+		_shader.set_shader_parameter("ui_hover_pitch_px", 3.2)
 		_shader.set_shader_parameter("ui_hover_rect_px", Vector4.ZERO)
 
 func _on_ink_shimmer_changed(value: float) -> void:

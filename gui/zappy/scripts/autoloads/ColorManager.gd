@@ -4,6 +4,7 @@ const SNAP_STEPS := 10
 
 signal ink_shimmer_changed(value: float)
 signal palette_changed(palette: Dictionary)
+signal auto_cycle_changed(enabled: bool)
 
 const PALETTES: Array[Dictionary] = [
 	{
@@ -65,6 +66,13 @@ const PALETTES: Array[Dictionary] = [
 var current_palette_index: int = 0
 var current_palette: Dictionary = PALETTES[0].duplicate()
 var is_custom_palette: bool = false
+var auto_cycle_enabled: bool = false
+
+func set_auto_cycle(enabled: bool) -> void:
+	if auto_cycle_enabled == enabled:
+		return
+	auto_cycle_enabled = enabled
+	auto_cycle_changed.emit(auto_cycle_enabled)
 
 func set_ink_shimmer(value: float) -> void:
 	ink_shimmer_changed.emit(value)
@@ -106,6 +114,7 @@ func set_custom_palette(
 		"opacities": opacities,
 	}
 	is_custom_palette = true
+	set_auto_cycle(false)
 	palette_changed.emit(current_palette)
 
 func set_ink_color(drum_index: int, color: Color) -> void:
@@ -114,6 +123,7 @@ func set_ink_color(drum_index: int, color: Color) -> void:
 	current_palette["id"] = "custom"
 	current_palette["name"] = "Custom"
 	is_custom_palette = true
+	set_auto_cycle(false)
 	palette_changed.emit(current_palette)
 
 func set_paper_color(color: Color) -> void:
@@ -121,4 +131,5 @@ func set_paper_color(color: Color) -> void:
 	current_palette["id"] = "custom"
 	current_palette["name"] = "Custom"
 	is_custom_palette = true
+	set_auto_cycle(false)
 	palette_changed.emit(current_palette)
