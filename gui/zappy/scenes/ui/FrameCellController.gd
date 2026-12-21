@@ -8,9 +8,6 @@ const LEADER_PULSE_SCALES: Array[float] = [1.0, 0.98, 0.96, 0.94, 0.96, 0.98]
 const LEADER_PULSE_SCALES_HOVERED: Array[float] = [1.0, 0.95, 0.90, 0.85, 0.90, 0.95]
 const LEADER_PULSE_FPS: float = 2.0
 
-const COLOR_A      = Color(0.0, 0.485, 0.0, 1.0)
-const COLOR_B      = Color(0.0, 0.0, 0.485, 1.0)
-const BORDER_COLOR = Color(0.854, 0.854, 0.854, 1.0)
 const BORDER_WIDTH = 8.0
 
 # Risograph V2 3-ink coverages (x = Pink, y = Blue, z = Yellow)
@@ -92,8 +89,6 @@ func _ready() -> void:
 			_on_leader_update(GameData.leader_team, GameData.leading_level)
 	else:
 		pick_animation()
-	set_outer_color()
-	set_inner_color()
 	set_up_sliders()
 	_apply_riso_v2()
 
@@ -112,7 +107,6 @@ func _process(delta: float) -> void:
 			var s: float = LEADER_PULSE_SCALES[_pulse_step]
 			_leader_cell.scale = Vector2(s, s)
 	
-
 func on_mouse_entered() -> void:
 	_positions.scale = Vector2(2.0, 2.0)
 	if is_number_cell:
@@ -163,43 +157,6 @@ func pick_position() -> void:
 	else:
 		push_error("FrameCellController: couldn't find position node from string {%s}" % fixed_position)
 
-func set_outer_color() -> void:
-	var selected_outer: ColorRect = _selected_position.get_node_or_null("Outer")
-	if selected_outer:
-		selected_outer.color = BORDER_COLOR
-	else:
-		push_error("FrameCellController: failed to find target inner ColorRect node")
-
-func set_inner_color() -> void:
-	var selected_color: Color = Color.BLACK
-	
-	if odd:
-		selected_color = COLOR_B
-	else:
-		selected_color = COLOR_A
-		
-	var selected_inner: ColorRect = _selected_position.get_node_or_null("Inner")
-	if selected_inner:
-		selected_inner.color = selected_color
-	else:
-		push_error("FrameCellController: failed to find target inner ColorRect node")
-		
-func set_scaled_inner_color() -> void:
-	if not _is_scaled: return
-	
-	var selected_color: Color = Color.BLACK
-	
-	if odd:
-		selected_color = COLOR_B
-	else:
-		selected_color = COLOR_A
-		
-	var selected_inner: ColorRect = _scaled_position.get_node_or_null("Inner")
-	if selected_inner:
-		selected_inner.color = selected_color
-	else:
-		push_error("FrameCellController: failed to find target inner ColorRect node")
-		
 func pick_animation() -> void:
 	for i in range(_animations.get_children().size() - 1):
 		var child: AnimatedSprite2D = _animations.get_child(i)
@@ -266,7 +223,6 @@ func _switch_to_scaled_layout() -> void:
 	
 	_scaled_position = scaled_position
 	_is_scaled = true
-	set_scaled_inner_color()
 	
 	if _slider:
 		_set_slider_to_hovered_position()
@@ -330,7 +286,6 @@ func set_up_sliders() -> void:
 				TimeManager.set_time_value(int(v))
 			)
 			
-
 func _set_slider_to_hovered_position() -> void:
 	_slider.z_index += 30
 	_slider.position.x -= 35
