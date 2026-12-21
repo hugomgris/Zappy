@@ -35,6 +35,41 @@ class LineConn:
         assert not text.lstrip().startswith("{"), f"JSON leaked onto plain line stream: {text!r}"
         return text
 
+    def recv_event(self, timeout=3.0):
+        """Next line that is not an asynchronous tile update.
+
+        With SPAWN_MORE_RESOURCES=y (the shipped default) the server pushes `bct X Y ...` to
+        GRAPHIC clients whenever resources respawn (RFC 4242), at any moment, so a test that
+        expects one specific reply or event must skip them. Tests about bct itself use
+        recv_bct_tiles() / recv_bct_for()."""
+        while True:
+            line = self.recv_line(timeout)
+            if not line.startswith("bct "):
+                return line
+
+    def recv_bct_tiles(self, count, width=10, height=10):
+        """Read bct lines until `count` distinct tiles have been seen (a respawn push may repeat one)."""
+        seen = {}
+        for _ in range(count * 2):
+            line = self.recv_line()
+            parts = line.split()
+            assert len(parts) == 10 and parts[0] == "bct", f"bad bct line: {line!r}"
+            x, y = int(parts[1]), int(parts[2])
+            assert 0 <= x < width and 0 <= y < height
+            for q in parts[3:]:
+                assert int(q) >= 0
+            seen[(x, y)] = line
+            if len(seen) == count:
+                return seen
+        raise AssertionError(f"expected {count} distinct tiles, got {len(seen)}")
+
+    def recv_bct_for(self, x, y):
+        """The `bct x y ...` line, skipping respawn pushes for other tiles."""
+        while True:
+            line = self.recv_line()
+            if line.startswith(f"bct {x} {y} "):
+                return line
+
     def send_line(self, text):
         self.sock.sendall((text + "\n").encode("ascii"))
 
@@ -182,31 +217,22 @@ def main():
 
     # 2. Connect GRAPHIC client on plain-text -p port
     gfx = LineConn()
-    assert gfx.recv_line() == "BIENVENUE"
+    assert gfx.recv_event() == "BIENVENUE"
     gfx.send_line("GRAPHIC")
 
-    msz = gfx.recv_line()
+    msz = gfx.recv_event()
     assert msz == "msz 10 10", f"expected 'msz 10 10', got {msz!r}"
 
-    sgt = gfx.recv_line()
+    sgt = gfx.recv_event()
     assert sgt == "sgt 100", f"expected 'sgt 100', got {sgt!r}"
 
-    bct_coords = set()
-    for _ in range(100):
-        line = gfx.recv_line()
-        parts = line.split()
-        assert len(parts) == 10 and parts[0] == "bct", f"bad bct line: {line!r}"
-        x, y = int(parts[1]), int(parts[2])
-        assert 0 <= x < 10 and 0 <= y < 10
-        for q in parts[3:]:
-            assert int(q) >= 0
-        bct_coords.add((x, y))
+    bct_coords = set(gfx.recv_bct_tiles(100))
     assert len(bct_coords) == 100, f"expected 100 distinct tiles, got {len(bct_coords)}"
 
-    tnas = [gfx.recv_line(), gfx.recv_line()]
+    tnas = [gfx.recv_event(), gfx.recv_event()]
     assert tnas == ["tna team1", "tna team2"], f"unexpected tna dump: {tnas!r}"
 
-    pnw = gfx.recv_line()
+    pnw = gfx.recv_event()
     pnw_parts = pnw.split()
     assert len(pnw_parts) == 7 and pnw_parts[0] == "pnw", f"bad pnw: {pnw!r}"
     assert pnw_parts[1].startswith("#"), f"pnw id missing #: {pnw!r}"
@@ -215,7 +241,7 @@ def main():
     assert 1 <= p1_o <= 4, f"RFC orientation must be 1..4, got {p1_o}"
     assert p1_lvl == 1 and pnw_parts[6] == "team1"
 
-    enw = gfx.recv_line()
+    enw = gfx.recv_event()
     enw_parts = enw.split()
     assert len(enw_parts) == 5 and enw_parts[0] == "enw", f"bad enw: {enw!r}"
     assert enw_parts[1].startswith("#") and enw_parts[2] == f"#{p1_id}", f"bad enw ids: {enw!r}"
@@ -223,65 +249,65 @@ def main():
 
     # 3. Test GFX -> server queries & error codes (suc / sbp)
     gfx.send_line("msz")
-    assert gfx.recv_line() == "msz 10 10"
+    assert gfx.recv_event() == "msz 10 10"
 
     gfx.send_line("bct 0 0")
-    b00 = gfx.recv_line().split()
+    b00 = gfx.recv_bct_for(0, 0).split()
     assert len(b00) == 10 and b00[:3] == ["bct", "0", "0"]
 
     gfx.send_line("mct")
-    mct_lines = [gfx.recv_line() for _ in range(100)]
-    assert all(l.startswith("bct ") for l in mct_lines)
+    mct_tiles = gfx.recv_bct_tiles(100)
+    assert len(mct_tiles) == 100
 
     gfx.send_line("tna")
-    assert [gfx.recv_line(), gfx.recv_line()] == ["tna team1", "tna team2"]
+    assert [gfx.recv_event(), gfx.recv_event()] == ["tna team1", "tna team2"]
 
     gfx.send_line(f"ppo #{p1_id}")
-    assert gfx.recv_line() == f"ppo #{p1_id} {p1_x} {p1_y} {p1_o}"
+    assert gfx.recv_event() == f"ppo #{p1_id} {p1_x} {p1_y} {p1_o}"
 
     gfx.send_line(f"plv #{p1_id}")
-    assert gfx.recv_line() == f"plv #{p1_id} 1"
+    assert gfx.recv_event() == f"plv #{p1_id} 1"
 
     gfx.send_line(f"pin #{p1_id}")
-    pin_parts = gfx.recv_line().split()
+    pin_parts = gfx.recv_event().split()
     assert len(pin_parts) == 11 and pin_parts[:4] == ["pin", f"#{p1_id}", str(p1_x), str(p1_y)]
 
     gfx.send_line("sgt")
-    assert gfx.recv_line() == "sgt 100"
+    assert gfx.recv_event() == "sgt 100"
 
     gfx.send_line("sst 120")
-    assert gfx.recv_line() == "sst 120"
+    assert gfx.recv_event() == "sst 120"
     gfx.send_line("sgt")
-    assert gfx.recv_line() == "sgt 120"
+    assert gfx.recv_event() == "sgt 120"
     gfx.send_line("sst 100")
-    assert gfx.recv_line() == "sst 100"
+    assert gfx.recv_event() == "sst 100"
 
     # Bad commands / bad parameters
     gfx.send_line("unknown_gfx_cmd")
-    assert gfx.recv_line() == "suc"
+    assert gfx.recv_event() == "suc"
 
     for bad_param_cmd in ("bct 99 99", "bct -1 0", "bct 0", "ppo #999999", "ppo 1", "plv bad", "pin #0", "sst 0", "sst -5", "sst abc"):
         gfx.send_line(bad_param_cmd)
-        reply = gfx.recv_line()
+        reply = gfx.recv_event()
         assert reply == "sbp", f"expected 'sbp' for {bad_param_cmd!r}, got {reply!r}"
 
     # 4. Test ppo pushes on droite, gauche, avance
     p1.send_line("droite")
     assert p1.recv_line() == "ok"
     exp_o = (p1_o % 4) + 1
-    assert gfx.recv_line() == f"ppo #{p1_id} {p1_x} {p1_y} {exp_o}"
+    assert gfx.recv_event() == f"ppo #{p1_id} {p1_x} {p1_y} {exp_o}"
     p1_o = exp_o
 
     p1.send_line("gauche")
     assert p1.recv_line() == "ok"
     exp_o = ((p1_o - 2) % 4) + 1
-    assert gfx.recv_line() == f"ppo #{p1_id} {p1_x} {p1_y} {exp_o}"
+    assert gfx.recv_event() == f"ppo #{p1_id} {p1_x} {p1_y} {exp_o}"
     p1_o = exp_o
 
     p1.send_line("avance")
     assert p1.recv_line() == "ok"
     exp_x, exp_y = move_torus(p1_x, p1_y, p1_o)
-    assert gfx.recv_line() == f"ppo #{p1_id} {exp_x} {exp_y} {p1_o}"
+    assert gfx.recv_event() == f"ppo #{p1_id} {exp_x} {exp_y} {p1_o}"
     p1_x, p1_y = exp_x, exp_y
 
     # Verify WSS JSON observer still got JSON response notifications without breaking
@@ -296,7 +322,7 @@ def main():
     p2_id = None
     for cand in range(p1_id + 1, p1_id + 10):
         gfx.send_line(f"ppo #{cand}")
-        resp = gfx.recv_line()
+        resp = gfx.recv_event()
         if resp.startswith("ppo #"):
             _, _, sx, sy, so = resp.split()
             p2_id = cand
@@ -309,23 +335,23 @@ def main():
     while p2_o != 2:
         p2.send_line("droite")
         assert p2.recv_line() == "ok"
-        assert gfx.recv_line().startswith(f"ppo #{p2_id} ")
+        assert gfx.recv_event().startswith(f"ppo #{p2_id} ")
         p2_o = (p2_o % 4) + 1
     while p2_x != p1_x:
         p2.send_line("avance")
         assert p2.recv_line() == "ok"
-        assert gfx.recv_line().startswith(f"ppo #{p2_id} ")
+        assert gfx.recv_event().startswith(f"ppo #{p2_id} ")
         p2_x = (p2_x + 1) % 10
     # Turn p2 South (3)
     while p2_o != 3:
         p2.send_line("droite")
         assert p2.recv_line() == "ok"
-        assert gfx.recv_line().startswith(f"ppo #{p2_id} ")
+        assert gfx.recv_event().startswith(f"ppo #{p2_id} ")
         p2_o = (p2_o % 4) + 1
     while p2_y != p1_y:
         p2.send_line("avance")
         assert p2.recv_line() == "ok"
-        assert gfx.recv_line().startswith(f"ppo #{p2_id} ")
+        assert gfx.recv_event().startswith(f"ppo #{p2_id} ")
         p2_y = (p2_y + 1) % 10
 
     # Now p1 and p2 are on the same tile; p1 expulses p2 in direction p1_o

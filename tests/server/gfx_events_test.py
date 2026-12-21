@@ -46,6 +46,20 @@ class LineConn:
                 return seen
         raise AssertionError(f"Did not observe expected line; seen={seen!r}")
 
+    def drain_until_seen(self, done, timeout=3.0):
+        """Collect lines until done(seen_so_far) is true.
+
+        With SPAWN_MORE_RESOURCES=y (the shipped default) the server also pushes `bct` lines
+        whenever resources respawn, at any moment, so "the first bct" is not a reliable marker
+        for "the bct that follows my command". Wait for the events themselves instead."""
+        seen = []
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            seen.append(self.recv_line(timeout=max(0.01, deadline - time.monotonic())))
+            if done(seen):
+                return seen
+        raise AssertionError(f"Did not observe expected lines; seen={seen!r}")
+
     def close(self):
         try:
             self.sock.close()
@@ -68,9 +82,14 @@ def main():
     gfx.send_line("GRAPHIC")
     assert gfx.recv_line() == "msz 10 10"
     assert gfx.recv_line() == "sgt 100"
-    for _ in range(100):
-        assert gfx.recv_line().startswith("bct ")
-    assert [gfx.recv_line(), gfx.recv_line()] == ["tna team1", "tna team2"]
+    # The dump is every tile once, then the teams. A respawn push may add extra bct lines.
+    tiles = set()
+    line = gfx.recv_line()
+    while line.startswith("bct "):
+        tiles.add(tuple(line.split()[1:3]))
+        line = gfx.recv_line()
+    assert len(tiles) == 100, f"expected 100 distinct tiles in the dump, got {len(tiles)}"
+    assert [line, gfx.recv_line()] == ["tna team1", "tna team2"]
 
     # 1. AI connect -> pnw
     p1 = ai_connect("team1")
@@ -86,15 +105,25 @@ def main():
     gfx.drain_until(lambda l: l == f"pbc #{p1_id} hello world")
 
     # 3. Pose & Prend -> pdr/pgt + pin + bct
+    def drop_or_take_done(event):
+        """pdr/pgt, then pin, then a bct for the tile, in that order (a respawn bct may come earlier)."""
+        def done(seen):
+            if event not in seen:
+                return False
+            after = seen[seen.index(event) + 1:]
+            pins = [i for i, l in enumerate(after) if l.startswith(f"pin #{p1_id} ")]
+            return bool(pins) and any(l.startswith("bct ") for l in after[pins[0] + 1:])
+        return done
+
     p1.send_line("pose nourriture")
     assert p1.recv_line() == "ok"
-    seen = gfx.drain_until(lambda l: l.startswith("bct "))
+    seen = gfx.drain_until_seen(drop_or_take_done(f"pdr #{p1_id} 0"))
     assert any(l == f"pdr #{p1_id} 0" for l in seen), f"missing pdr in {seen}"
     assert any(l.startswith(f"pin #{p1_id} ") for l in seen), f"missing pin in {seen}"
 
     p1.send_line("prend nourriture")
     assert p1.recv_line() == "ok"
-    seen = gfx.drain_until(lambda l: l.startswith("bct "))
+    seen = gfx.drain_until_seen(drop_or_take_done(f"pgt #{p1_id} 0"))
     assert any(l == f"pgt #{p1_id} 0" for l in seen), f"missing pgt in {seen}"
     assert any(l.startswith(f"pin #{p1_id} ") for l in seen), f"missing pin in {seen}"
 
