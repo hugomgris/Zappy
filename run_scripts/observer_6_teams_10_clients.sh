@@ -23,7 +23,7 @@ echo "=== Starting Server ==="
 pkill -f "./zappy -p" || true
 sleep 1
 # Run the server from its own directory so it finds its assets/certs; starts paused at -t 1 for GUI attach
-(cd "$ROOT_DIR/server" && ./zappy -p 8674 -x 30 -y 30 -n team1 team2 team3 team4 team5 team6 -c 120 -t 1 > "$ROOT_DIR/logs/[SERVER]---[teams=6][clients=10][fork=YES].txt" 2>&1 &)
+(cd "$ROOT_DIR/server" && ./zappy -p 8674 -x 30 -y 30 -n team1 team2 team3 team4 team5 team6 -c 120 -t "${ZAPPY_TIME_UNIT:-100}" > "$ROOT_DIR/logs/[SERVER]---[teams=6][clients=10][fork=YES].txt" 2>&1 &)
 sleep 1 # Wait a moment for the server to fully start and bind the port
 
 echo "=== Building Clients ==="

@@ -97,12 +97,22 @@ case "$cmd" in
       [ $use_gui = 1 ] && { sleep 3; gui; }
       [ $use_gfx = 1 ] && { sleep 3; gfx; }
       if [ $self_start = 0 ]; then
-        echo ">>> clock is PAUSED (this scenario does not start it). When clients+GUI are connected run:"
-        echo ">>>   ./run_scripts_windows/zappy.sh start"
+        if [ $use_gui = 0 ] && [ $use_gfx = 0 ]; then
+          sleep 2
+          echo ">>> headless mode: auto-starting server clock at -t 100"
+          w bash -c 'cd server && ./run.sh'
+        else
+          echo ">>> clock is PAUSED (this scenario does not start it). When clients+GUI are connected run:"
+          echo ">>>   ./run_scripts_windows/zappy.sh start"
+        fi
       fi
     ) &
     trap 'echo; echo "stopping..."; down' INT TERM
-    w bash "./run_scripts/$s.sh"
+    if [ $use_gui = 1 ] || [ $use_gfx = 1 ]; then
+      w env ZAPPY_TIME_UNIT=1 bash "./run_scripts/$s.sh"
+    else
+      w env ZAPPY_TIME_UNIT=100 bash "./run_scripts/$s.sh"
+    fi
     down ;;
   help|"") usage ;;
   *) echo "unknown command: $cmd"; usage; exit 1 ;;
