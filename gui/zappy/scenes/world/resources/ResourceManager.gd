@@ -13,6 +13,18 @@ const SCENES: Dictionary = {
 	"thystame": preload("res://scenes/world/resources/thystame.tscn"),
 }
 
+var _riso_3d_shader: Shader = preload("res://addons/riso_v2/riso_v2_3d.gdshader")
+var _resource_mats: Dictionary = {} # String -> ShaderMaterial
+const RESOURCE_COVERAGES: Dictionary = {
+	"nourriture": Vector2(0.0,  0.70), # Medium Blue
+	"linemate":   Vector2(0.35, 0.75), # Light Purple Overprint
+	"deraumere":  Vector2(0.75, 0.75), # Rich Speckled Overprint
+	"sibur":      Vector2(0.0,  0.45), # Soft Blue Halftone
+	"mendiane":   Vector2(1.0,  0.0),  # Solid Pink
+	"phiras":     Vector2(0.90, 0.35), # Warm Berry Overprint
+	"thystame":   Vector2(1.0,  1.0),  # Solid Deep Indigo
+}
+
 func _ready() -> void:
 	GameData.world_initialized.connect(_place_initial_resources)
 	CommandProcessor.resource_placed.connect(_on_resource_placed)
@@ -36,6 +48,7 @@ func _place_resource(pos: Vector2i, resource: String, quantity: int) -> void:
 		return
 
 	var scene: Area3D = SCENES[resource].instantiate()
+	_apply_riso_material(scene, _get_resource_material(resource))
 	scene.name = resource
 	tile.occupy_resource_slot(slot, scene)
 	scene.transform_by_quantity(quantity)
@@ -83,3 +96,19 @@ func _on_tile_updated(pos: Vector2i, resources: Dictionary) -> void:
 		else:
 			if existing != null:
 				tile.free_resource_slot(tile.get_resource_scene_index(resource))
+
+func _get_resource_material(resource: String) -> ShaderMaterial:
+	if not _resource_mats.has(resource):
+		var cov: Vector2 = RESOURCE_COVERAGES.get(resource, Vector2(0.0, 1.0))
+		var m := ShaderMaterial.new()
+		m.shader = _riso_3d_shader
+		m.set_shader_parameter("ink0_coverage", cov.x)
+		m.set_shader_parameter("ink1_coverage", cov.y)
+		_resource_mats[resource] = m
+	return _resource_mats[resource]
+
+func _apply_riso_material(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		node.material_override = mat
+	for child in node.get_children():
+		_apply_riso_material(child, mat)

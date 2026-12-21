@@ -10,6 +10,15 @@ var _players: Dictionary = {}     # int -> Area3D
 var _move_tweens: Dictionary = {} # int -> Tween
 var _rot_tweens: Dictionary = {}  # int -> Tween
 
+var _riso_3d_shader: Shader = preload("res://addons/riso_v2/riso_v2_3d.gdshader")
+var _team_mats: Dictionary = {} # String -> ShaderMaterial
+const TEAM_COVERAGES: Array[Vector2] = [
+	Vector2(0.0,  1.0),  # Solid Blue
+	Vector2(0.85, 1.0),  # Deep Indigo Overprint
+	Vector2(0.45, 0.90), # Speckled Purple-Blue
+	Vector2(1.0,  0.55), # Vibrant Magenta-Purple
+]
+
 func _ready() -> void:
 	GameData.world_initialized.connect(_spawn_players)
 	CommandProcessor.player_spawned.connect(_spawn_player)
@@ -40,6 +49,7 @@ func _spawn_player(id: int) -> void:
 		return
 
 	var scene: Area3D = SCENES["test"].instantiate()
+	_apply_riso_material(scene, _get_team_material(str(player_data.team)))
 	scene.assign_player_id(id)
 	tile.occupy_player_slot(slot, scene)
 	_players[id] = scene
@@ -163,3 +173,20 @@ func _calculate_rotation_radians(orientation: int) -> float:
 		3: return deg_to_rad(180)
 		4: return deg_to_rad(90)
 	return 0.0
+
+func _get_team_material(team_name: String) -> ShaderMaterial:
+	if not _team_mats.has(team_name):
+		var idx := _team_mats.size() % TEAM_COVERAGES.size()
+		var cov := TEAM_COVERAGES[idx]
+		var m := ShaderMaterial.new()
+		m.shader = _riso_3d_shader
+		m.set_shader_parameter("ink0_coverage", cov.x)
+		m.set_shader_parameter("ink1_coverage", cov.y)
+		_team_mats[team_name] = m
+	return _team_mats[team_name]
+
+func _apply_riso_material(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		node.material_override = mat
+	for child in node.get_children():
+		_apply_riso_material(child, mat)

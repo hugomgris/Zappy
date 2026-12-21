@@ -203,7 +203,7 @@ func _fetch_shader_material() -> void:
 	_shader = post_processing.material
 
 func _on_ink_shimmer_changed(value: float) -> void:
-	_shader.set_shader_parameter("frame_ink_shimmer", value)
+	_shader.set_shader_parameter("boil_strength", clampf(value, 0.0, 1.0))
 	
 func _on_time_value_changed(value: int) -> void:
 	if AppState.use_mock:
@@ -216,3 +216,30 @@ func _exit_tree() -> void:
 		ServerConnectionManager.raw_message_received.disconnect(ProtocolParser.handle)
 	if ProtocolParser.event_received.is_connected(_on_server_event):
 		ProtocolParser.event_received.disconnect(_on_server_event)
+
+# --- Dev Capture Pipeline (F12) ---
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F12:
+		_capture_frame()
+
+func _capture_frame() -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var dir_path := ProjectSettings.globalize_path("res://captures")
+	DirAccess.make_dir_recursive_absolute(dir_path)
+
+	var boil_val: float = 0.0
+	if _shader != null:
+		var p_val = _shader.get_shader_parameter("boil_strength")
+		if p_val != null:
+			boil_val = float(p_val)
+
+	var sz := get_viewport().get_visible_rect().size
+	var ts := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
+	var fname := "zappy_v2_%dx%d_boil%.2f_%s.png" % [int(sz.x), int(sz.y), boil_val, ts]
+	var full_path := dir_path.path_join(fname)
+	var err := img.save_png(full_path)
+	if err == OK:
+		print("[Capture] Saved: ", full_path)
+	else:
+		push_error("[Capture] Failed to save: " + full_path)

@@ -13,6 +13,9 @@ mono_crash.*.json
 # Standalone Engine Exe
 godot_engine/
 
+# GUI captures
+gui/zappy/captures/
+
 # ------------------------------
 # IDE / local tooling
 # ------------------------------

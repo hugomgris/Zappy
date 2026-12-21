@@ -24,5 +24,4 @@ void fragment() {
 	}
 	vec3 cov = clamp(vec3(cov_rg, 0.0), vec3(0.0), vec3(1.0));
 	ALBEDO = srgb_to_linear(cov);
-	ALPHA = 1.0;
 }
