@@ -8,6 +8,22 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace {
+struct RallyTracker {
+	int selfId = (std::rand() % 900000) + 100000;
+	int followedLeaderNonce = 0;
+	int64_t lastHereSentMs = 0;
+	std::unordered_set<int> confirmedPeers;
+};
+std::unordered_map<const Behavior*, RallyTracker> g_rallyTrackers;
+
+int64_t rallyTimeoutForLevel(int level) {
+	return (level >= 6) ? 60000 : 35000;
+}
+}
 
 static const LevelReq& levelReq(int level) {
 	static const LevelReq table[7] = {
@@ -48,10 +64,10 @@ static int foodFollowForLevel(int level) {
         10,
         10,
         12,
-        16,
-        16,
-        20,
-        20,
+        14,
+        14,
+        14,
+        14,
     };
     if (level < 1 || level > 7) return 24;
     return table[level - 1];
@@ -166,6 +182,12 @@ void Behavior::disbandRally(bool wasLeader) {
 	_leadingTimeoutMs			= 0;
 	_rallyingTimeoutMs			= 0;
 	clearNavPlan();
+	{
+		auto& tr = g_rallyTrackers[this];
+		tr.followedLeaderNonce = 0;
+		tr.lastHereSentMs = 0;
+		tr.confirmedPeers.clear();
+	}
 
 	_leaderNonce = 0;
 	if (wasLeader) {
@@ -577,6 +599,7 @@ void Behavior::tickClaimingLeader() {
 	_leaderNonce          = (std::rand() % 900000) + 100000;
 	_rallyLevel           = _state.player.level;
 	_peerConfirmedCount   = 0;
+	g_rallyTrackers[this].confirmedPeers.clear();
 	_lastRallyBroadcastMs = 0;
 	_leadingTimeoutMs     = 0;
 	_aiState              = AIState::Leading;
@@ -599,7 +622,7 @@ void Behavior::tickLeading(int64_t nowMs) {
 		Logger::info("Behavior: Leading - level " + std::to_string(_state.player.level) + " for team " + _teamName);
 	}
 
-	if (nowMs - _leadingTimeoutMs >= 30000) {
+	if (nowMs - _leadingTimeoutMs >= rallyTimeoutForLevel(_state.player.level)) {
 		Logger::warn("Behavior: Leading timed out — disbanding");
 		disbandRally(true);
 		_aiState = AIState::CollectStones;
@@ -830,7 +853,7 @@ void Behavior::tickMovingToRally(int64_t nowMs) {
 		return;
 	}
 
-    if (nowMs - _movingToRallyTimeoutMs >= 30000) {
+    if (nowMs - _movingToRallyTimeoutMs >= rallyTimeoutForLevel(_state.player.level)) {
         Logger::warn("Behavior: MovingToRally timed out");
         disbandRally(false);
         _aiState = AIState::CollectStones;
@@ -936,7 +959,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 		return;
 	}
 
-	if (nowMs - _rallyingTimeoutMs >= 30000) {
+	if (nowMs - _rallyingTimeoutMs >= rallyTimeoutForLevel(_state.player.level)) {
 		Logger::warn("Behavior: Rallying timed out");
 		bool wasLeader = _isLeader;
 		disbandRally(wasLeader);
@@ -966,10 +989,17 @@ void Behavior::tickRallying(int64_t nowMs) {
 			_aiState = AIState::MovingToRally;
 			return;
 		}
-		if (!_hereSent && _sender.pendingCount() == 0 && !_commandInFlight) {
+		auto& tr = g_rallyTrackers[this];
+		if ((!_hereSent || nowMs - tr.lastHereSentMs >= 2500) && _sender.pendingCount() == 0 && !_commandInFlight) {
 			_hereSent = true;
+			tr.lastHereSentMs = nowMs;
 			_commandInFlight = true;
-			submitCommand(std::string("broadcast ") + "HERE:" + _teamName + ":" + std::to_string(_state.player.level), [this](const ServerMessage&) { _commandInFlight = false; });
+			submitCommand(
+				std::string("broadcast ") + "HERE:" + _teamName + ":" +
+				std::to_string(_state.player.level) + ":" +
+				std::to_string(tr.followedLeaderNonce) + ":" +
+				std::to_string(tr.selfId),
+				[this](const ServerMessage&) { _commandInFlight = false; });
 		}
 		return;
 	}
@@ -1132,10 +1162,30 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 				_leaderNonce = 0;
 				_peerConfirmedCount = 0;
 				_leadingTimeoutMs = 0;
+				_hereSent = false;
+				auto& tr = g_rallyTrackers[this];
+				tr.confirmedPeers.clear();
+				tr.followedLeaderNonce = otherNonce;
+				tr.lastHereSentMs = 0;
+				_isRallying = false;
+				_isMovingToRally = false;
 				_aiState = (direction == 0) ? AIState::Rallying : AIState::MovingToRally;
 			} else {
 				return;
 			}
+		}
+
+		{
+			auto& tr = g_rallyTrackers[this];
+			if (otherNonce != 0 && tr.followedLeaderNonce != 0 && otherNonce != tr.followedLeaderNonce) {
+				if (otherNonce < tr.followedLeaderNonce &&
+					(_aiState == AIState::MovingToRally || _aiState == AIState::Rallying)) {
+					return; // Stick with the higher-nonce leader to prevent split-brain
+				}
+				_hereSent = false;
+				tr.lastHereSentMs = 0;
+			}
+			if (otherNonce != 0) tr.followedLeaderNonce = otherNonce;
 		}
 
 		int previousDirection = _broadcastDirection;
@@ -1221,42 +1271,49 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 
 	if (text.rfind("HERE:", 0) == 0) {
 		if (direction != 0 || !_isLeader || _aiState == AIState::Incantating) return;
-		
-		std::string rest = text.substr(5);
-		size_t colonPos = rest.find(':');
-		if (colonPos == std::string::npos) return;
 
-		std::string team = rest.substr(0, colonPos);
-		std::optional<int> parsedLevel = parseInt(rest.substr(colonPos + 1), 1, 8);
-		if (!parsedLevel) {
-			Logger::debug("Behavior: ignoring malformed broadcast (bad level): " + text);
-			return;
-		}
+		std::string rest = text.substr(5);
+		size_t c1 = rest.find(':');
+		if (c1 == std::string::npos) return;
+		std::string team = rest.substr(0, c1);
+
+		std::string afterTeam = rest.substr(c1 + 1);
+		size_t c2 = afterTeam.find(':');
+		std::string levelStr = (c2 == std::string::npos) ? afterTeam : afterTeam.substr(0, c2);
+		std::optional<int> parsedLevel = parseInt(levelStr, 1, 8);
+		if (!parsedLevel) return;
 		int level = *parsedLevel;
 
-		Logger::warn("Received here with team " + team + " level " + std::to_string(level) +
-						" against " + _teamName + " - " + std::to_string(_state.player.level));
-
-		if (team != _teamName) {
-			Logger::warn("REJECTED because not correct team");
-			return;
+		int targetNonce = 0;
+		int senderId = 0;
+		if (c2 != std::string::npos) {
+			std::string afterLevel = afterTeam.substr(c2 + 1);
+			size_t c3 = afterLevel.find(':');
+			std::string nonceStr = (c3 == std::string::npos) ? afterLevel : afterLevel.substr(0, c3);
+			if (auto pn = parseInt(nonceStr, 0)) targetNonce = *pn;
+			if (c3 != std::string::npos) {
+				if (auto ps = parseInt(afterLevel.substr(c3 + 1), 0)) senderId = *ps;
+			}
 		}
 
-		if (level != _state.player.level) {
-			Logger::warn("REJECTED because not correct level");
-			return;
+		if (team != _teamName || level != _state.player.level) return;
+		if (targetNonce != 0 && _leaderNonce != 0 && targetNonce != _leaderNonce) return;
+
+		auto& tr = g_rallyTrackers[this];
+		if (senderId != 0) {
+			if (!tr.confirmedPeers.insert(senderId).second) return; // already counted this peer
+			_peerConfirmedCount = static_cast<int>(tr.confirmedPeers.size());
+		} else {
+			_peerConfirmedCount++;
 		}
 
 		const auto& req = levelReq(_state.player.level);
 		int needed = req.players - 1;
 
-		if (_peerConfirmedCount >= needed) return;
+		Logger::info("Behavior: peer HERE (total=" + std::to_string(_peerConfirmedCount) + "/" +
+						std::to_string(needed) + ") - team " + team + " level " + std::to_string(level));
 
-		_peerConfirmedCount++;
-		Logger::info("Behavior: peer HERE (total=" + std::to_string(_peerConfirmedCount) + ") - team " +
-						team + " level " + std::to_string(level));
-
-		if (_peerConfirmedCount >= needed) {
+		if (_peerConfirmedCount >= needed && _aiState == AIState::Leading) {
 			Logger::info("Behavior: all peers confirmed → Rallying");
 			_aiState = AIState::Rallying;
 			_isRallying = false;
@@ -1347,6 +1404,8 @@ VisionTile Behavior::getNearestTileWithNeededResource() {
 
 bool Behavior::shouldFork() const {
 	if (_state.player.level < FORK_MIN_LEVEL)			return false;
+	if (_state.player.level >= 6)						return false;
+	if (_state.player.remainingSlots >= 2)				return false;
 	if (_state.player.food() < FOOD_FORK)				return false;
 	if (!_state.forkEnabled)							return false;
 	if (_pendingEggCount >= MAX_PENDING_EGGS)			return false;
