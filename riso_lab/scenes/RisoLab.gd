@@ -10,33 +10,77 @@ const FRAME_ART_PATH := "res://fixtures/art/Piry_animation.png"
 const FONT_PATH := "res://fixtures/fonts/JetBrainsMono-Bold.ttf"
 
 const CAMERA_PRESETS := {
-	"overview": {"size": 18.0, "target": Vector3(0.0, 0.0, 0.0)},
-	"mid":      {"size": 11.0, "target": Vector3(0.0, 0.0, 0.0)},
-	"close":    {"size": 6.0,  "target": Vector3(0.0, 0.0, -2.0)},
+	"overview": {"size": 19.0, "target": Vector3(0.0, 0.0, -0.5)},
+	"mid":      {"size": 11.5, "target": Vector3(0.0, 0.0, 0.4)},
+	"close":    {"size": 6.0,  "target": Vector3(0.2, 0.5, 2.2)},
 }
 const CAMERA_ORDER := ["overview", "mid", "close"]
 const RENDERER_ORDER := ["v2", "v1"]
 const V1_VIEWS := ["final", "raw"]
-const V2_VIEWS := ["final", "cov_ink0", "cov_ink1", "no_ink_mask", "raw"]
+const V2_VIEWS := ["final", "cov_ink0", "cov_ink1", "cov_ink2", "no_ink_mask", "raw"]
 const SCALE_ORDER := [1.0, 0.5]
 const SIZE_ORDER := [1080, 720, 1440]
+const SHADING_MODES := ["CamRel", "World", "OFF"]
 const GRAIN_PRESETS := [
 	{"name": "Dry",      "grain": 0.075, "uneven": 0.16},
 	{"name": "ExtraDry", "grain": 0.095, "uneven": 0.26},
 	{"name": "OFF",      "grain": 0.0,   "uneven": 0.0},
 ]
 const PALETTES := [
-	{"name": "Pink+Blue",   "i0": Color(1.0, 0.282, 0.690), "i1": Color(0.0, 0.471, 0.749)},
-	{"name": "Red+Teal",    "i0": Color(0.945, 0.314, 0.376), "i1": Color(0.0, 0.514, 0.541)},
-	{"name": "Yellow+Blk",  "i0": Color(1.0, 0.710, 0.110), "i1": Color(0.15, 0.15, 0.17)},
-	{"name": "Orange+Indi", "i0": Color(1.0, 0.424, 0.184), "i1": Color(0.188, 0.208, 0.529)},
+	{
+		"id": "classic_zappy",
+		"name": "Classic Zappy",
+		"paper": Color(0.93, 0.91, 0.88),
+		"i0": Color("#FF48B0"),
+		"i1": Color("#0078BF"),
+		"i2": Color("#FFB511"),
+		"opacities": Vector3(0.88, 0.87, 0.90),
+	},
+	{
+		"id": "zine_primary",
+		"name": "Zine Primary",
+		"paper": Color("#F0ECE1"),
+		"i0": Color("#F15060"),
+		"i1": Color("#3255A4"),
+		"i2": Color("#FFE800"),
+		"opacities": Vector3(0.88, 0.88, 0.90),
+	},
+	{
+		"id": "botanical_teal",
+		"name": "Botanical Teal",
+		"paper": Color("#F2EFE6"),
+		"i0": Color("#FF6C2F"),
+		"i1": Color("#00838A"),
+		"i2": Color("#FFB511"),
+		"opacities": Vector3(0.88, 0.88, 0.90),
+	},
+	{
+		"id": "forest_press",
+		"name": "Forest Press",
+		"paper": Color("#EAE3D2"),
+		"i0": Color("#F65058"),
+		"i1": Color("#407060"),
+		"i2": Color("#FFE800"),
+		"opacities": Vector3(0.88, 0.90, 0.90),
+	},
+	{
+		"id": "electric_mint",
+		"name": "Electric Mint",
+		"paper": Color("#EEF0EE"),
+		"i0": Color("#FF48B0"),
+		"i1": Color("#3D5588"),
+		"i2": Color("#82D8D5"),
+		"opacities": Vector3(0.88, 0.90, 0.88),
+	},
 ]
 
 var _cam_idx := 0
+var _yaw_deg := 45.0
 var _renderer_idx := 0
 var _view_idx := 0
 var _scale_idx := 0
 var _size_idx := 0
+var _shading_idx := 0
 var _show_2d := true
 var _pan_enabled := false
 var _pan_time := 0.0
@@ -44,6 +88,7 @@ var _boil_enabled := false
 var _palette_idx := 0
 var _grain_idx := 0
 
+var _bg: ColorRect
 var _post_processing: SubViewportContainer
 var _compositor: SubViewport
 var _game_viewport: SubViewport
@@ -60,6 +105,7 @@ var _v2_2d_shader: Shader
 
 var _3d_bindings: Array = []
 var _2d_bindings: Array = []
+var _shaded_v2_mats: Array[ShaderMaterial] = []
 
 
 func _ready() -> void:
@@ -72,6 +118,8 @@ func _ready() -> void:
 	_build_hud()
 	_apply_output_size()
 	_apply_camera_preset()
+	_apply_palette()
+	_apply_shading_mode()
 	_apply_renderer()
 	_update_hud()
 
@@ -99,6 +147,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_3:
 			_cam_idx = 2
 			_apply_camera_preset()
+		KEY_Q:
+			_yaw_deg = fposmod(_yaw_deg - 90.0, 360.0)
+			_camera_rig.rotation_degrees.y = _yaw_deg
+		KEY_E:
+			_yaw_deg = fposmod(_yaw_deg + 90.0, 360.0)
+			_camera_rig.rotation_degrees.y = _yaw_deg
 		KEY_R:
 			_renderer_idx = (_renderer_idx + 1) % RENDERER_ORDER.size()
 			_view_idx = 0
@@ -107,6 +161,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			var views := _current_views()
 			_view_idx = (_view_idx + 1) % views.size()
 			_apply_view_mode()
+		KEY_L:
+			_shading_idx = (_shading_idx + 1) % SHADING_MODES.size()
+			_apply_shading_mode()
 		KEY_S:
 			_scale_idx = (_scale_idx + 1) % SCALE_ORDER.size()
 			_game_viewport.scaling_3d_scale = SCALE_ORDER[_scale_idx]
@@ -122,10 +179,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_boil_enabled = not _boil_enabled
 			_v2_press_material.set_shader_parameter("boil_strength", 0.45 if _boil_enabled else 0.0)
 		KEY_C:
-			_palette_idx = (_palette_idx + 1) % PALETTES.size()
-			var pal: Dictionary = PALETTES[_palette_idx]
-			_v2_press_material.set_shader_parameter("ink0_color", pal["i0"])
-			_v2_press_material.set_shader_parameter("ink1_color", pal["i1"])
+			var step := -1 if event.shift_pressed else 1
+			_palette_idx = posmod(_palette_idx + step, PALETTES.size())
+			_apply_palette()
 		KEY_G:
 			_grain_idx = (_grain_idx + 1) % GRAIN_PRESETS.size()
 			var gp: Dictionary = GRAIN_PRESETS[_grain_idx]
@@ -146,10 +202,10 @@ func _current_views() -> Array:
 # ------------------------------------------------------------------ viewports
 
 func _build_viewports() -> void:
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.93, 0.91, 0.88, 1.0)
-	add_child(bg)
+	_bg = ColorRect.new()
+	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg.color = Color(0.93, 0.91, 0.88, 1.0)
+	add_child(_bg)
 
 	_v1_material = ShaderMaterial.new()
 	_v1_material.shader = load(V1_SHADER_PATH)
@@ -206,7 +262,7 @@ func _build_viewports() -> void:
 func _build_camera() -> void:
 	_camera_rig = Node3D.new()
 	_camera_rig.name = "CameraRig"
-	_camera_rig.rotation_degrees = Vector3(0.0, 45.0, 0.0)
+	_camera_rig.rotation_degrees = Vector3(0.0, _yaw_deg, 0.0)
 	_game_viewport.add_child(_camera_rig)
 
 	var pitch := Node3D.new()
@@ -229,20 +285,37 @@ func _unshaded_mat(col: Color) -> StandardMaterial3D:
 	return m
 
 
-func _v2_3d_mat(cov0: float, cov1: float = 0.0) -> ShaderMaterial:
+func _v2_3d_mat(
+	cov0: float,
+	cov1: float = 0.0,
+	cov2: float = 0.0,
+	shaded: bool = false,
+	shadow_boost: float = 0.60,
+	highlight_lift: float = 0.25,
+	shadow_overprint: Vector3 = Vector3.ZERO
+) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _v2_3d_shader
 	m.set_shader_parameter("ink0_coverage", cov0)
 	m.set_shader_parameter("ink1_coverage", cov1)
+	m.set_shader_parameter("ink2_coverage", cov2)
+	if shaded:
+		m.set_shader_parameter("shading_strength", 1.0)
+		m.set_shader_parameter("camera_relative_light", true)
+		m.set_shader_parameter("shadow_density_boost", shadow_boost)
+		m.set_shader_parameter("highlight_lift", highlight_lift)
+		m.set_shader_parameter("shadow_overprint", shadow_overprint)
+		_shaded_v2_mats.append(m)
 	return m
 
 
-func _v2_2d_mat(cov0: float, cov1: float = 0.0, darkness_as_cov: bool = false) -> ShaderMaterial:
+func _v2_2d_mat(cov0: float, cov1: float = 0.0, cov2: float = 0.0, mode: int = 0) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _v2_2d_shader
 	m.set_shader_parameter("ink0_coverage", cov0)
 	m.set_shader_parameter("ink1_coverage", cov1)
-	m.set_shader_parameter("use_darkness_as_coverage", darkness_as_cov)
+	m.set_shader_parameter("ink2_coverage", cov2)
+	m.set_shader_parameter("coverage_mode", mode)
 	return m
 
 
@@ -270,69 +343,92 @@ func _build_specimens_3d() -> void:
 	root.name = "Specimens3D"
 	_game_viewport.add_child(root)
 
-	# 1. Coverage group: Row 1 = Ink 0 (Pink), Row 2 = Ink 1 (Blue)
+	# 1. Coverage calibration (unshaded): Row 1 = Ink 0, Row 2 = Ink 1, Row 3 = Ink 2
 	var levels := [0.0, 0.25, 0.5, 0.75, 1.0]
 	for i in levels.size():
 		var v: float = levels[i]
 		var q := QuadMesh.new()
-		q.size = Vector2(0.9, 0.9)
-		_add_mesh(root, q, Vector3(-5.0 + i * 1.1, 0.0, -4.5), _unshaded_mat(Color(v, 0.0, 0.0)), _v2_3d_mat(v, 0.0), Vector3(-90, 0, 0))
-		_add_mesh(root, q, Vector3(-5.0 + i * 1.1, 0.0, -3.3), _unshaded_mat(Color(0.0, 0.0, v)), _v2_3d_mat(0.0, v), Vector3(-90, 0, 0))
+		q.size = Vector2(0.85, 0.85)
+		_add_mesh(root, q, Vector3(-5.2 + i * 1.05, 0.0, -5.5), _unshaded_mat(Color(v, 0.0, 0.0)), _v2_3d_mat(v, 0.0, 0.0), Vector3(-90, 0, 0))
+		_add_mesh(root, q, Vector3(-5.2 + i * 1.05, 0.0, -4.4), _unshaded_mat(Color(0.0, 0.0, v)), _v2_3d_mat(0.0, v, 0.0), Vector3(-90, 0, 0))
+		_add_mesh(root, q, Vector3(-5.2 + i * 1.05, 0.0, -3.3), _unshaded_mat(Color(v, v, 0.0)),   _v2_3d_mat(0.0, 0.0, v), Vector3(-90, 0, 0))
 
 	for s in 16:
 		var t := float(s) / 15.0
 		var strip := QuadMesh.new()
-		strip.size = Vector2(0.32, 0.8)
-		_add_mesh(root, strip, Vector3(1.2 + s * 0.32, 0.0, -4.5), _unshaded_mat(Color(t, 0.0, 0.0)), _v2_3d_mat(t, 0.0), Vector3(-90, 0, 0))
-		_add_mesh(root, strip, Vector3(1.2 + s * 0.32, 0.0, -3.3), _unshaded_mat(Color(0.0, 0.0, t)), _v2_3d_mat(0.0, t), Vector3(-90, 0, 0))
+		strip.size = Vector2(0.30, 0.78)
+		_add_mesh(root, strip, Vector3(0.8 + s * 0.30, 0.0, -5.5), _unshaded_mat(Color(t, 0.0, 0.0)), _v2_3d_mat(t, 0.0, 0.0), Vector3(-90, 0, 0))
+		_add_mesh(root, strip, Vector3(0.8 + s * 0.30, 0.0, -4.4), _unshaded_mat(Color(0.0, 0.0, t)), _v2_3d_mat(0.0, t, 0.0), Vector3(-90, 0, 0))
+		_add_mesh(root, strip, Vector3(0.8 + s * 0.30, 0.0, -3.3), _unshaded_mat(Color(t, t, 0.0)),   _v2_3d_mat(0.0, 0.0, t), Vector3(-90, 0, 0))
 
-	# 2. Explicit Overprint (50/50 and 100/100) vs Opaque Depth Occlusion (Blue behind Pink)
+	# 2. Explicit 3-ink Overprints (Purple, Red-Coral, Green, Charcoal) + Opaque Depth Occlusion
 	var q_op := QuadMesh.new()
-	q_op.size = Vector2(1.2, 1.2)
-	_add_mesh(root, q_op, Vector3(-4.5, 0.0, -1.2), _unshaded_mat(Color(0.5, 0.0, 0.5)), _v2_3d_mat(0.5, 0.5), Vector3(-90, 0, 0))
-	_add_mesh(root, q_op, Vector3(-3.0, 0.0, -1.2), _unshaded_mat(Color(1.0, 0.0, 1.0)), _v2_3d_mat(1.0, 1.0), Vector3(-90, 0, 0))
+	q_op.size = Vector2(1.0, 1.0)
+	_add_mesh(root, q_op, Vector3(-5.2, 0.0, -1.6), _unshaded_mat(Color(0.75, 0.0, 0.80)), _v2_3d_mat(0.75, 0.80, 0.0),  Vector3(-90, 0, 0))
+	_add_mesh(root, q_op, Vector3(-4.0, 0.0, -1.6), _unshaded_mat(Color(1.0, 0.4, 0.0)),   _v2_3d_mat(1.0, 0.0, 0.60),   Vector3(-90, 0, 0))
+	_add_mesh(root, q_op, Vector3(-2.8, 0.0, -1.6), _unshaded_mat(Color(0.0, 0.7, 0.4)),   _v2_3d_mat(0.0, 0.85, 0.85),  Vector3(-90, 0, 0))
+	_add_mesh(root, q_op, Vector3(-1.6, 0.0, -1.6), _unshaded_mat(Color(0.2, 0.2, 0.2)),   _v2_3d_mat(0.70, 0.70, 0.70), Vector3(-90, 0, 0))
+
 	var box := BoxMesh.new()
 	box.size = Vector3(1.0, 1.0, 1.0)
-	_add_mesh(root, box, Vector3(-1.2, 0.5, -1.4), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0))
-	_add_mesh(root, box, Vector3(-0.7, 0.5, -0.8), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0))
+	_add_mesh(root, box, Vector3(-0.2, 0.5, -1.8), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0, 0.0, true, 0.55, 0.34, Vector3(0.38, 0.0, 0.0)))
+	_add_mesh(root, box, Vector3(0.3, 0.5, -1.2),  _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0, 0.0, true, 0.60, 0.32, Vector3(0.0, 0.24, 0.0)))
 
-	# 3. Silhouette group: pyramid fixture, thin rods, touching shapes, narrow gap, dot eyes
+	# 3. Silhouette & Facet group: pyramid fixture (Zappy player shader), 3-ink thin rods, touching boxes, dot eyes
 	var pyr_scene: PackedScene = load(PYRAMID_PATH)
 	if pyr_scene:
 		var pyr := pyr_scene.instantiate()
-		pyr.position = Vector3(1.5, 0.0, -1.2)
+		pyr.position = Vector3(1.8, 0.0, -1.4)
 		root.add_child(pyr)
-		_bind_scene_meshes(pyr, _v2_3d_mat(0.85, 0.0))
+		_bind_scene_meshes(pyr, _v2_3d_mat(0.15, 1.0, 0.0, true, 0.55, 0.34, Vector3(0.38, 0.0, 0.0)))
 
 	var rod := CylinderMesh.new()
 	rod.top_radius = 0.06
 	rod.bottom_radius = 0.06
 	rod.height = 1.6
-	_add_mesh(root, rod, Vector3(3.0, 0.8, -1.2), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0))
-	_add_mesh(root, rod, Vector3(3.35, 0.8, -1.2), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0))
+	_add_mesh(root, rod, Vector3(3.0,  0.8, -1.4), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0, 0.0, true))
+	_add_mesh(root, rod, Vector3(3.35, 0.8, -1.4), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0, 0.0, true))
+	_add_mesh(root, rod, Vector3(3.70, 0.8, -1.4), _unshaded_mat(Color(1.0, 0.8, 0.0)), _v2_3d_mat(0.15, 0.0, 0.95, true))
 
 	var sm_box := BoxMesh.new()
 	sm_box.size = Vector3(0.8, 0.8, 0.8)
-	_add_mesh(root, sm_box, Vector3(4.5, 0.4, -1.2), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0))
-	_add_mesh(root, sm_box, Vector3(5.3, 0.4, -1.2), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0))
-	_add_mesh(root, sm_box, Vector3(4.5, 0.4, 0.0), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0))
-	_add_mesh(root, sm_box, Vector3(5.42, 0.4, 0.0), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0))
+	_add_mesh(root, sm_box, Vector3(4.6, 0.4, -1.4), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0, 0.0, true))
+	_add_mesh(root, sm_box, Vector3(5.4, 0.4, -1.4), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0, 0.0, true))
+	_add_mesh(root, sm_box, Vector3(4.6, 0.4, -0.2), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.0, 0.0, true))
+	_add_mesh(root, sm_box, Vector3(5.52, 0.4, -0.2), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0, 0.0, true))
 
 	var eye := SphereMesh.new()
 	eye.radius = 0.1
 	eye.height = 0.2
-	_add_mesh(root, sm_box, Vector3(2.8, 0.4, 0.2), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(0.75, 0.0))
-	_add_mesh(root, eye, Vector3(2.6, 0.85, 0.45), _unshaded_mat(Color(0.05, 0.05, 0.05)), _v2_3d_mat(0.0, 1.0))
-	_add_mesh(root, eye, Vector3(3.0, 0.85, 0.45), _unshaded_mat(Color(0.05, 0.05, 0.05)), _v2_3d_mat(0.0, 1.0))
+	_add_mesh(root, sm_box, Vector3(2.9, 0.4, 0.3),   _unshaded_mat(Color(1.0, 0.0, 0.0)),   _v2_3d_mat(0.75, 0.0, 0.0, true))
+	_add_mesh(root, eye,    Vector3(2.7, 0.85, 0.55), _unshaded_mat(Color(0.05, 0.05, 0.05)), _v2_3d_mat(0.0, 1.0, 0.0))
+	_add_mesh(root, eye,    Vector3(3.1, 0.85, 0.55), _unshaded_mat(Color(0.05, 0.05, 0.05)), _v2_3d_mat(0.0, 1.0, 0.0))
 
-	# 4. No-ink occluder (0, 0) in front of Blue box + white-looking lightly inked box
-	_add_mesh(root, box, Vector3(-4.2, 0.5, 1.8), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0))
-	_add_mesh(root, sm_box, Vector3(-3.7, 0.5, 2.4), _unshaded_mat(Color(1.0, 1.0, 1.0)), _v2_3d_mat(0.0, 0.0))
-	_add_mesh(root, sm_box, Vector3(-2.0, 0.4, 2.0), _unshaded_mat(Color(0.95, 0.95, 0.95)), _v2_3d_mat(0.0, 0.15))
+	# 4. No-ink occluder (0, 0, 0) in front of Blue box + lightly inked box
+	_add_mesh(root, box,    Vector3(-4.6, 0.5, 1.8), _unshaded_mat(Color(0.0, 0.0, 1.0)),    _v2_3d_mat(0.0, 1.0, 0.0, true))
+	_add_mesh(root, sm_box, Vector3(-4.1, 0.5, 2.4), _unshaded_mat(Color(1.0, 1.0, 1.0)),    _v2_3d_mat(0.0, 0.0, 0.0, true))
+	_add_mesh(root, sm_box, Vector3(-2.4, 0.4, 2.0), _unshaded_mat(Color(0.95, 0.95, 0.95)), _v2_3d_mat(0.0, 0.15, 0.0, true))
 
-	# 6. Focus group: unfocused (Blue) vs focused (Pink + Blue overprint)
-	_add_mesh(root, sm_box, Vector3(0.5, 0.4, 2.2), _unshaded_mat(Color(0.0, 0.0, 0.8)), _v2_3d_mat(0.0, 0.6))
-	_add_mesh(root, sm_box, Vector3(2.0, 0.4, 2.2), _unshaded_mat(Color(1.0, 0.0, 0.0)), _v2_3d_mat(1.0, 0.4))
+	# 5. Zappy 2x2 Mini-Board (exact WorldManager light/dark tile tonal ladders) + Ink 2 cube
+	var tile_mesh := BoxMesh.new()
+	tile_mesh.size = Vector3(1.2, 1.0, 1.2)
+	var mat_tile_light := _v2_3d_mat(0.14, 0.0, 0.0, true, 0.56, 0.0, Vector3.ZERO)
+	var mat_tile_dark  := _v2_3d_mat(0.55, 0.0, 0.0, true, 1.0,  0.0, Vector3(0.0, 0.48, 0.0))
+	for gx in 2:
+		for gz in 2:
+			var is_dark := (gx + gz) % 2 == 1
+			var pos := Vector3(-0.4 + gx * 1.2, 0.5, 1.6 + gz * 1.2)
+			var v1_col := Color(0.6, 0.0, 0.0) if is_dark else Color(0.25, 0.0, 0.0)
+			_add_mesh(root, tile_mesh, pos, _unshaded_mat(v1_col), mat_tile_dark if is_dark else mat_tile_light)
+
+	var mini_res := BoxMesh.new()
+	mini_res.size = Vector3(0.45, 0.45, 0.45)
+	_add_mesh(root, mini_res, Vector3(-0.4, 1.225, 1.6), _unshaded_mat(Color(0.0, 0.0, 1.0)), _v2_3d_mat(0.0, 1.0, 0.0, true, 0.60, 0.32, Vector3(0.24, 0.24, 0.0)))
+	_add_mesh(root, mini_res, Vector3(0.8,  1.225, 2.8), _unshaded_mat(Color(1.0, 0.8, 0.0)), _v2_3d_mat(0.15, 0.0, 0.95, true, 0.60, 0.32, Vector3(0.25, 0.0, 0.0)))
+
+	# 6. Focus group: unfocused (Blue) vs focused (Red-Coral Ink0+Ink2 overprint)
+	_add_mesh(root, sm_box, Vector3(2.8, 0.4, 2.2), _unshaded_mat(Color(0.0, 0.0, 0.8)), _v2_3d_mat(0.0, 0.6, 0.0, true))
+	_add_mesh(root, sm_box, Vector3(4.1, 0.4, 2.2), _unshaded_mat(Color(1.0, 0.4, 0.0)), _v2_3d_mat(1.0, 0.0, 0.55, true, 0.60, 0.32, Vector3(0.0, 0.25, 0.0)))
 
 
 # ------------------------------------------------------------------ 2D specimens
@@ -343,6 +439,14 @@ func _build_specimens_2d() -> void:
 	_overlay_2d.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay_2d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compositor.add_child(_overlay_2d)
+
+	# 1. Warm Yellow cell backdrop (Ink 2) + Piry sprite in Darkness mode (Blue + paper-white outlines)
+	var cell_bg := ColorRect.new()
+	cell_bg.position = Vector2(20, 20)
+	cell_bg.size = Vector2(148, 148)
+	cell_bg.color = Color(1.0, 0.8, 0.0, 1.0)
+	_overlay_2d.add_child(cell_bg)
+	_2d_bindings.append([cell_bg, null, _v2_2d_mat(0.15, 0.0, 0.95, 0)])
 
 	var atlas := AtlasTexture.new()
 	atlas.atlas = load(FRAME_ART_PATH)
@@ -355,20 +459,27 @@ func _build_specimens_2d() -> void:
 	art_rect.position = Vector2(24, 24)
 	art_rect.size = Vector2(140, 140)
 	_overlay_2d.add_child(art_rect)
-	_2d_bindings.append([art_rect, null, _v2_2d_mat(0.85, 0.0, true)])
+	_2d_bindings.append([art_rect, null, _v2_2d_mat(0.15, 1.0, 0.0, 2)]) # Darkness mode
 
+	# 2. Text at 3 sizes across Ink 1 (Blue), Ink 0+1 (Purple), and Ink 0+2 (Coral)
 	var font: Font = load(FONT_PATH)
-	var sizes := [14, 24, 40]
+	var specs := [
+		{"size": 14, "cov": Vector3(0.0,  1.0, 0.0)},
+		{"size": 24, "cov": Vector3(0.75, 0.80, 0.0)},
+		{"size": 40, "cov": Vector3(1.0,  0.0, 0.60)},
+	]
 	var y := 24.0
-	for sz in sizes:
+	for sp in specs:
+		var sz: int = sp["size"]
+		var cov: Vector3 = sp["cov"]
 		var lbl := Label.new()
 		lbl.text = "ZAPPY RISO %dpx" % sz
-		lbl.position = Vector2(180, y)
+		lbl.position = Vector2(184, y)
 		lbl.add_theme_font_override("font", font)
 		lbl.add_theme_font_size_override("font_size", sz)
 		lbl.add_theme_color_override("font_color", Color(0.05, 0.05, 0.05, 1.0))
 		_overlay_2d.add_child(lbl)
-		_2d_bindings.append([lbl, null, _v2_2d_mat(0.0, 1.0)])
+		_2d_bindings.append([lbl, null, _v2_2d_mat(cov.x, cov.y, cov.z, 0)])
 		y += sz + 10.0
 
 
@@ -378,7 +489,7 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_hud_label = Label.new()
-	_hud_label.add_theme_font_size_override("font_size", 15)
+	_hud_label.add_theme_font_size_override("font_size", 13)
 	_hud_label.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1, 1.0))
 	layer.add_child(_hud_label)
 
@@ -392,7 +503,7 @@ func _apply_output_size() -> void:
 	var fit := minf(win.x / float(sz), win.y / float(sz))
 	_post_processing.scale = Vector2(fit, fit)
 	_v1_material.set_shader_parameter("screen_size", Vector2(sz, sz))
-	_hud_label.position = Vector2(14, win.y - 32)
+	_hud_label.position = Vector2(12, win.y - 28)
 
 
 func _apply_camera_preset() -> void:
@@ -400,6 +511,29 @@ func _apply_camera_preset() -> void:
 	var preset: Dictionary = CAMERA_PRESETS[key]
 	_camera.size = preset["size"]
 	_camera_rig.position = preset["target"]
+
+
+func _apply_palette() -> void:
+	var pal: Dictionary = PALETTES[_palette_idx]
+	_bg.color = pal["paper"]
+	_v2_press_material.set_shader_parameter("paper", pal["paper"])
+	_v2_press_material.set_shader_parameter("ink0_color", pal["i0"])
+	_v2_press_material.set_shader_parameter("ink1_color", pal["i1"])
+	_v2_press_material.set_shader_parameter("ink2_color", pal["i2"])
+	var op: Vector3 = pal["opacities"]
+	_v2_press_material.set_shader_parameter("ink0_opacity", op.x)
+	_v2_press_material.set_shader_parameter("ink1_opacity", op.y)
+	_v2_press_material.set_shader_parameter("ink2_opacity", op.z)
+
+
+func _apply_shading_mode() -> void:
+	var mode: String = SHADING_MODES[_shading_idx]
+	for m in _shaded_v2_mats:
+		if mode == "OFF":
+			m.set_shader_parameter("shading_strength", 0.0)
+		else:
+			m.set_shader_parameter("shading_strength", 1.0)
+			m.set_shader_parameter("camera_relative_light", mode == "CamRel")
 
 
 func _apply_renderer() -> void:
@@ -431,19 +565,21 @@ func _apply_view_mode() -> void:
 				"final":       _v2_press_material.set_shader_parameter("debug_view", 0)
 				"cov_ink0":    _v2_press_material.set_shader_parameter("debug_view", 1)
 				"cov_ink1":    _v2_press_material.set_shader_parameter("debug_view", 2)
-				"no_ink_mask": _v2_press_material.set_shader_parameter("debug_view", 3)
+				"cov_ink2":    _v2_press_material.set_shader_parameter("debug_view", 3)
+				"no_ink_mask": _v2_press_material.set_shader_parameter("debug_view", 4)
 
 
 func _update_hud() -> void:
 	var sz: int = SIZE_ORDER[_size_idx]
-	_hud_label.text = "[R]%s | [1/2/3]%s | [V]%s | [W]%d | [S]%.1f | [P]Pan:%s | [B]Boil:%s | [G]%s | [C]%s" % [
+	_hud_label.text = "[R]%s | [1/2/3]%s [Q/E]%d° | [V]%s | [L]%s | [W]%d [S]%.1f | [B]%s | [G]%s | [C]%s" % [
 		RENDERER_ORDER[_renderer_idx].to_upper(),
 		CAMERA_ORDER[_cam_idx],
+		int(_yaw_deg),
 		_current_views()[_view_idx],
+		SHADING_MODES[_shading_idx],
 		sz,
 		SCALE_ORDER[_scale_idx],
-		"ON" if _pan_enabled else "OFF",
-		"ON" if _boil_enabled else "OFF",
+		"Boil:ON" if _boil_enabled else "Boil:OFF",
 		GRAIN_PRESETS[_grain_idx]["name"],
 		PALETTES[_palette_idx]["name"],
 	]
@@ -458,8 +594,9 @@ func _capture_frame() -> void:
 	var view_name: String = _current_views()[_view_idx]
 	var scale_val: float = SCALE_ORDER[_scale_idx]
 	var sz: int = SIZE_ORDER[_size_idx]
+	var pal: Dictionary = PALETTES[_palette_idx]
 
-	var fname := "r0_%s_%s_%s_%d_%.1f.png" % [renderer, view_name, cam_name, sz, scale_val]
+	var fname := "lab_%s_%s_%s_%s_%d_%.1f.png" % [renderer, pal["id"], view_name, cam_name, sz, scale_val]
 	var full_path := dir_path.path_join(fname)
 
 	_hud_label.visible = false
@@ -473,10 +610,15 @@ func _capture_frame() -> void:
 	if f:
 		f.store_line("godot=%s" % Engine.get_version_info().get("string", "unknown"))
 		f.store_line("renderer=%s" % renderer)
+		f.store_line("palette=%s" % pal["id"])
 		f.store_line("view=%s" % view_name)
+		f.store_line("shading=%s" % SHADING_MODES[_shading_idx])
 		f.store_line("camera=%s" % cam_name)
+		f.store_line("yaw_deg=%d" % int(_yaw_deg))
 		f.store_line("output_size=%dx%d" % [sz, sz])
 		f.store_line("render_scale=%.1f" % scale_val)
+		f.store_line("boil=%s" % str(_boil_enabled))
+		f.store_line("grain=%s" % GRAIN_PRESETS[_grain_idx]["name"])
 		f.store_line("pan=%s" % str(_pan_enabled))
 		f.store_line("show_2d=%s" % str(_show_2d))
 		f.close()
