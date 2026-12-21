@@ -39,7 +39,10 @@ struct Fixture {
     }
     void leader(int level=2) {
         world.player.level=level; fresh(); behavior.setAIState(AIState::ClaimingLeader);
-        std::srand(1); behavior.tick(100); behavior.tick(2000);
+        // The election jitter is at most 700 ms, so a second tick at 850 ms always completes it.
+        // Keep both ticks within 1500 ms of the start: past that, tick() spends itself on the
+        // periodic inventory refresh and the state machine does not advance.
+        std::srand(1); behavior.tick(100); behavior.tick(850);
         DC_CHECK(behavior.getState()==AIState::Leading); peer.sent.clear();
     }
     bool sentHere() const {

@@ -77,7 +77,12 @@ inline void foodDetourRetainsEgg() {
     Fixture t;t.egg();t.world.player.inventory.nourriture=4;t.behavior.tickWaitingForHatch(35000);
     HC_CHECK(t.behavior.getState()==AIState::CollectFood && t.peer.sent.empty());
     t.world.player.inventory.nourriture=30;HC_CHECK(!t.behavior.shouldFork());
-    t.fresh();t.peer.sent.clear();t.behavior.tick(4000);
+    t.fresh();t.peer.sent.clear();
+    // More than 1500 ms since the last refresh: this tick is spent on the periodic inventory
+    // refresh. Answer it, then the next tick resumes the egg observation.
+    t.behavior.tick(4000);HC_CHECK(t.peer.sent.back()=="inventaire\n");
+    {auto inv=response("inventaire");inv.inventory=t.world.player.inventory;t.sender.processResponse(inv);}
+    t.behavior.tick(4001);
     HC_CHECK(t.behavior.getState()==AIState::WaitingForHatch && t.peer.sent.back()=="connect_nbr\n");
     t.slots(1);HC_CHECK(t.behavior.launches==1);
 }
