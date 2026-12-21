@@ -182,6 +182,10 @@ func _get_team_material(team_name: String) -> ShaderMaterial:
 		m.shader = _riso_3d_shader
 		m.set_shader_parameter("ink0_coverage", cov.x)
 		m.set_shader_parameter("ink1_coverage", cov.y)
+		m.set_shader_parameter("shading_strength", 1.0)
+		m.set_shader_parameter("shadow_density_boost", 0.55)
+		m.set_shader_parameter("highlight_lift", 0.34)
+		m.set_shader_parameter("shadow_overprint", Vector3(0.38, 0.0, 0.0))
 		_team_mats[team_name] = m
 	return _team_mats[team_name]
 

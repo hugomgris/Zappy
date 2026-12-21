@@ -18,6 +18,8 @@ The press shader (`riso_v2_press.gdshader`) reads continuous ink coverage from t
 - **Overprints:** Combine any two or three coverages on the same material for true subtractive overprinting (e.g., Pink + Blue = Purple, Pink + Yellow = Red/Coral, Blue + Yellow = Green).
 - **No-Ink Occluders:** Set all three coverages to `0.0`. The mesh occludes objects behind it in depth while printing as bare paper.
 
+- **Facet Shading (Optional):** Set `shading_strength > 0.0` on `riso_v2_3d.gdshader` to separate lit tops from darker side walls (`shadow_density_boost`, `highlight_lift`, `shadow_overprint`, and `shade_steps`). No-ink occluders (`0, 0, 0`) are unaffected.
+
 ## 4. 2D Assets (Sprites, Frame, UI, Text)
 - Assign `riso_v2_2d.gdshader` to any 2D node rendered inside `Compositor`.
 - **`coverage_mode = 0 (Uniform)`:** Fonts, `ColorRect` panels, solid UI, and white-on-alpha knockouts. Prints `(ink0, ink1, ink2)` uniformly inside alpha (`(0, 0, 0)` = crisp paper-white knockout).

@@ -104,6 +104,10 @@ func _get_resource_material(resource: String) -> ShaderMaterial:
 		m.shader = _riso_3d_shader
 		m.set_shader_parameter("ink0_coverage", cov.x)
 		m.set_shader_parameter("ink1_coverage", cov.y)
+		m.set_shader_parameter("shading_strength", 1.0)
+		m.set_shader_parameter("shadow_density_boost", 0.60)
+		m.set_shader_parameter("highlight_lift", 0.32)
+		m.set_shader_parameter("shadow_overprint", Vector3(0.24, 0.24, 0.0))
 		_resource_mats[resource] = m
 	return _resource_mats[resource]
 

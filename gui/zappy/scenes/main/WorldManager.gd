@@ -13,8 +13,8 @@ var _mat_tile_light: ShaderMaterial
 var _mat_tile_dark: ShaderMaterial
 
 func _ready() -> void:
-	_mat_tile_light = _make_riso_mat(0.20, 0.0)
-	_mat_tile_dark  = _make_riso_mat(0.50, 0.0)
+	_mat_tile_light = _make_riso_mat(0.14, 0.0, 0.56, Vector3(0.0, 0.0, 0.0))
+	_mat_tile_dark  = _make_riso_mat(0.55, 0.0, 1.0, Vector3(0.0, 0.48, 0.0))
 	_tile_scenes = {
 		GameConfig.TileType.RED_LIGHT:
 			preload("res://scenes/world/tiles/tile_RED_light.tscn"),
@@ -68,11 +68,15 @@ func _on_tile_hovered(pos: Vector2i) -> void:
 func _on_tile_unhovered(pos: Vector2i) -> void:
 	TooltipManager.hide_all()
 
-func _make_riso_mat(cov0: float, cov1: float) -> ShaderMaterial:
+func _make_riso_mat(cov0: float, cov1: float, shadow_boost: float = 0.56, shadow_overprint: Vector3 = Vector3.ZERO) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _riso_3d_shader
 	m.set_shader_parameter("ink0_coverage", cov0)
 	m.set_shader_parameter("ink1_coverage", cov1)
+	m.set_shader_parameter("shading_strength", 1.0)
+	m.set_shader_parameter("shadow_density_boost", shadow_boost)
+	m.set_shader_parameter("highlight_lift", 0.0)
+	m.set_shader_parameter("shadow_overprint", shadow_overprint)
 	return m
 
 func _apply_riso_material(node: Node, mat: Material) -> void:
