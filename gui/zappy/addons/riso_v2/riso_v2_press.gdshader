@@ -48,7 +48,7 @@ uniform float boil_fps : hint_range(1.0, 12.0) = 4.0;
 // Optional 2D UI frame / hovered-cell pitch overrides (0.0 = use ink*_pitch_px everywhere)
 uniform float ui_frame_pitch_px : hint_range(0.0, 12.0) = 0.0;
 uniform vec4 ui_frame_inner_rect_px = vec4(135.0, 135.0, 810.0, 810.0);
-uniform float ui_hover_pitch_px : hint_range(0.0, 12.0) = 3.6;
+uniform float ui_hover_pitch_px : hint_range(0.0, 12.0) = 3.2;
 uniform vec4 ui_hover_rect_px = vec4(0.0, 0.0, 0.0, 0.0);
 
 float riso_hash(vec2 p) {

@@ -2,6 +2,8 @@ class_name FrameCellController
 
 extends Area2D
 
+signal color_slot_changed(slot_index: int)
+
 const CELL_SIZE: int = 135
 
 const LEADER_PULSE_SCALES: Array[float] = [1.0, 0.98, 0.96, 0.94, 0.96, 0.98]
@@ -63,6 +65,16 @@ var _current_time_step: int = 0
 var _pulse_step: int = 0
 var _pulse_timer: float = 0.0
 
+const COLORS_EXTRA_H_LOCAL: float = 120.0 # +240px upward at 2x scale
+var active_color_slot: int = 0
+var _colors_ui: VBoxContainer = null
+var _colors_pal_label: Label = null
+var _colors_auto_btn: Button = null
+var _colors_slot_btns: Array[Button] = []
+var _colors_swatch_tray: PanelContainer = null
+var _colors_orig_outer_top: float = -68.0
+var _colors_orig_inner_top: float = -64.5
+
 func _ready() -> void:
 	GameData.update_leader_status.connect(_on_leader_update)
 	
@@ -91,6 +103,7 @@ func _ready() -> void:
 	else:
 		pick_animation()
 	set_up_sliders()
+	_setup_colors_drawer_ui()
 	_apply_riso_v2()
 
 func _process(delta: float) -> void:
@@ -122,12 +135,17 @@ func on_mouse_entered() -> void:
 	_move_to_scaled_position()
 	_switch_to_scaled_layout()
 	
-	_collider.scale = Vector2(2.0, 2.0)
+	if fixed_animation == "Colors":
+		_expand_colors_drawer(true)
+	else:
+		_collider.scale = Vector2(2.0, 2.0)
 	
 	if get_node_or_null("ConsoleLog"):
 		ConsoleManager.console_hovered.emit()
 	
 func on_mouse_exited() -> void:
+	if fixed_animation == "Colors":
+		_expand_colors_drawer(false)
 	_remove_scaled_layout()
 	_positions.scale = Vector2(1.0, 1.0)
 	if is_number_cell:
@@ -167,11 +185,11 @@ func pick_animation() -> void:
 	if selected:
 		selected.visible = true
 		_selected_animation = selected
+		_connect_colors_auto_cycle()
 		return
 	
 	if fixed_animation != "NONE":
 		push_error("FrameCellController: couldn't find animation node from string {%s}" % fixed_animation)
-
 func preload_number_sprites() -> void:
 	for i in range(8):
 		_level_sprites[i + 1] = number_sprites[i]
@@ -397,4 +415,214 @@ func get_hovered_rect_px() -> Vector4:
 			var min_p := Vector2(minf(tl.x, br.x), minf(tl.y, br.y))
 			var sz := Vector2(absf(br.x - tl.x), absf(br.y - tl.y))
 			return Vector4(min_p.x, min_p.y, sz.x, sz.y)
+	return Vector4.ZERO
+
+func _connect_colors_auto_cycle() -> void:
+	if not is_horizontal_controller or fixed_animation != "Colors" or not _selected_animation:
+		return
+	if not _selected_animation.frame_changed.is_connected(_on_colors_anim_frame_changed):
+		_selected_animation.frame_changed.connect(_on_colors_anim_frame_changed)
+
+func _on_colors_anim_frame_changed() -> void:
+	if ColorManager.auto_cycle_enabled:
+		ColorManager.next_palette()
+func _setup_colors_drawer_ui() -> void:
+	if fixed_animation != "Colors":
+		return
+	var scaled_node: Node = _positions.get_node_or_null("scaled")
+	if scaled_node:
+		var outer: Control = scaled_node.get_node_or_null("Outer") as Control
+		var inner: Control = scaled_node.get_node_or_null("Inner") as Control
+		if outer:
+			_colors_orig_outer_top = outer.offset_top
+		if inner:
+			_colors_orig_inner_top = inner.offset_top
+
+	var mat_ink := _get_riso_mat(COV_CELL_ODD, 0)
+	var mat_direct := _get_riso_mat(Vector3(1.0, 1.0, 1.0), 3) # DirectRGB for inverted buttons
+	var font_bold: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+
+	_colors_ui = VBoxContainer.new()
+	_colors_ui.visible = false
+	_colors_ui.z_index = 35
+	_colors_ui.position = Vector2(-120.0, -118.0)
+	_colors_ui.size = Vector2(240.0, 238.0)
+	_colors_ui.add_theme_constant_override("separation", 6)
+	add_child(_colors_ui)
+
+	# Slider caption
+	var boil_lbl := Label.new()
+	boil_lbl.text = "PRESS BOIL"
+	boil_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boil_lbl.material = mat_ink
+	if font_bold:
+		boil_lbl.add_theme_font_override("font", font_bold)
+	boil_lbl.add_theme_font_size_override("font_size", 13)
+	_colors_ui.add_child(boil_lbl)
+
+	var boil_spacer := Control.new()
+	boil_spacer.custom_minimum_size = Vector2(0, 10)
+	boil_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_colors_ui.add_child(boil_spacer)
+
+	# Palette stepper row: <  PALETTE NAME  >
+	var pal_row := HBoxContainer.new()
+	pal_row.add_theme_constant_override("separation", 4)
+	var prev_btn := _make_riso_btn("<", font_bold, mat_direct, false)
+	prev_btn.custom_minimum_size = Vector2(28, 26)
+	prev_btn.pressed.connect(func(): ColorManager.prev_palette())
+	_colors_pal_label = Label.new()
+	_colors_pal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colors_pal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_colors_pal_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_colors_pal_label.material = mat_ink
+	if font_bold:
+		_colors_pal_label.add_theme_font_override("font", font_bold)
+	_colors_pal_label.add_theme_font_size_override("font_size", 13)
+	var next_btn := _make_riso_btn(">", font_bold, mat_direct, false)
+	next_btn.custom_minimum_size = Vector2(28, 26)
+	next_btn.pressed.connect(func(): ColorManager.next_palette())
+	pal_row.add_child(prev_btn)
+	pal_row.add_child(_colors_pal_label)
+	pal_row.add_child(next_btn)
+	_colors_ui.add_child(pal_row)
+
+	# Auto-cycle + Reset row
+	var util_row := HBoxContainer.new()
+	util_row.add_theme_constant_override("separation", 6)
+	_colors_auto_btn = _make_riso_btn("AUTO: OFF", font_bold, mat_direct, true)
+	_colors_auto_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colors_auto_btn.toggled.connect(func(on: bool): ColorManager.set_auto_cycle(on))
+	var reset_btn := _make_riso_btn("RESET", font_bold, mat_direct, false)
+	reset_btn.custom_minimum_size = Vector2(68, 26)
+	reset_btn.pressed.connect(func(): ColorManager.set_palette_index(ColorManager.current_palette_index))
+	util_row.add_child(_colors_auto_btn)
+	util_row.add_child(reset_btn)
+	_colors_ui.add_child(util_row)
+
+	# Slot tabs: INK 0 | INK 1 | INK 2 | PAPER
+	var slot_row := HBoxContainer.new()
+	slot_row.add_theme_constant_override("separation", 4)
+	var labels := ["INK 0", "INK 1", "INK 2", "PAPER"]
+	for i in range(labels.size()):
+		var b := _make_riso_btn(labels[i], font_bold, mat_direct, true)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.button_pressed = (i == active_color_slot)
+		var idx := i
+		b.pressed.connect(func(): _select_color_slot(idx))
+		slot_row.add_child(b)
+		_colors_slot_btns.append(b)
+	_colors_ui.add_child(slot_row)
+
+	# Riso-printed casing for the HUD true-color swatches
+	_colors_swatch_tray = PanelContainer.new()
+	_colors_swatch_tray.custom_minimum_size = Vector2(240, 106)
+	_colors_swatch_tray.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_colors_swatch_tray.material = mat_direct
+	var tray_sb := StyleBoxFlat.new()
+	tray_sb.bg_color = Color(COV_CELL_ODD.x, COV_CELL_ODD.y, COV_CELL_ODD.z, 1.0)
+	tray_sb.border_color = Color(COV_CELL_ODD.x, COV_CELL_ODD.y, COV_CELL_ODD.z, 1.0)
+	tray_sb.set_border_width_all(2)
+	_colors_swatch_tray.add_theme_stylebox_override("panel", tray_sb)
+	_colors_ui.add_child(_colors_swatch_tray)
+
+	ColorManager.palette_changed.connect(_sync_colors_ui)
+	ColorManager.auto_cycle_changed.connect(_sync_colors_auto_ui)
+	_sync_colors_ui(ColorManager.get_palette())
+	_sync_colors_auto_ui(ColorManager.auto_cycle_enabled)
+
+func _make_riso_btn(text: String, font_bold: Font, mat_direct: Material, toggleable: bool) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.toggle_mode = toggleable
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(0, 26)
+	b.material = mat_direct
+	if font_bold:
+		b.add_theme_font_override("font", font_bold)
+	b.add_theme_font_size_override("font_size", 11)
+
+	var c_dark := Color(COV_CELL_ODD.x, COV_CELL_ODD.y, COV_CELL_ODD.z, 1.0)
+	var c_hover := Color(COV_ART_RESOURCE.x, COV_ART_RESOURCE.y, COV_ART_RESOURCE.z, 1.0)
+	var c_paper := Color(0.0, 0.0, 0.0, 1.0)
+
+	var sb_norm := StyleBoxFlat.new()
+	sb_norm.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb_norm.border_color = c_dark
+	sb_norm.set_border_width_all(2)
+	sb_norm.set_content_margin_all(3)
+
+	var sb_pressed := StyleBoxFlat.new()
+	sb_pressed.bg_color = c_dark
+	sb_pressed.border_color = c_dark
+	sb_pressed.set_border_width_all(2)
+	sb_pressed.set_content_margin_all(3)
+
+	var sb_hover := StyleBoxFlat.new()
+	sb_hover.bg_color = c_hover
+	sb_hover.border_color = c_dark
+	sb_hover.set_border_width_all(2)
+	sb_hover.set_content_margin_all(3)
+
+	b.add_theme_stylebox_override("normal", sb_norm)
+	b.add_theme_stylebox_override("hover", sb_hover)
+	b.add_theme_stylebox_override("pressed", sb_pressed)
+	b.add_theme_stylebox_override("hover_pressed", sb_hover)
+	b.add_theme_color_override("font_color", c_dark)
+	b.add_theme_color_override("font_hover_color", c_paper)
+	b.add_theme_color_override("font_pressed_color", c_paper)
+	b.add_theme_color_override("font_hover_pressed_color", c_paper)
+	return b
+
+func _select_color_slot(slot_idx: int) -> void:
+	active_color_slot = slot_idx
+	for i in range(_colors_slot_btns.size()):
+		_colors_slot_btns[i].button_pressed = (i == active_color_slot)
+	color_slot_changed.emit(active_color_slot)
+
+func _sync_colors_ui(p: Dictionary) -> void:
+	if _colors_pal_label:
+		_colors_pal_label.text = str(p.get("name", "Palette")).to_upper()
+
+func _sync_colors_auto_ui(enabled: bool) -> void:
+	if _colors_auto_btn:
+		_colors_auto_btn.set_pressed_no_signal(enabled)
+		_colors_auto_btn.text = "AUTO: ON" if enabled else "AUTO: OFF"
+
+func _expand_colors_drawer(expanded: bool) -> void:
+	var scaled_node: Node = _positions.get_node_or_null("scaled")
+	var extra_px := COLORS_EXTRA_H_LOCAL * 2.0
+	if scaled_node:
+		var outer: Control = scaled_node.get_node_or_null("Outer") as Control
+		var inner: Control = scaled_node.get_node_or_null("Inner") as Control
+		if outer:
+			outer.offset_top = _colors_orig_outer_top - COLORS_EXTRA_H_LOCAL if expanded else _colors_orig_outer_top
+		if inner:
+			inner.offset_top = _colors_orig_inner_top - COLORS_EXTRA_H_LOCAL if expanded else _colors_orig_inner_top
+
+	if expanded:
+		_animations.position.y = -extra_px - 2.0
+		if _slider:
+			_slider.position.y -= (extra_px + 2.0)
+		_collider.scale = Vector2(2.0, 2.0 + extra_px / float(CELL_SIZE))
+		_collider.position.y = -extra_px * 0.5
+		if _colors_ui:
+			_colors_ui.visible = true
+	else:
+		_animations.position.y = 0.0
+		if _slider:
+			_slider.position.y += (extra_px + 2.0)
+		_collider.scale = Vector2(1.0, 1.0)
+		_collider.position.y = 0.0
+		if _colors_ui:
+			_colors_ui.visible = false
+
+func get_swatch_tray_rect_px() -> Vector4:
+	if _colors_swatch_tray and _colors_swatch_tray.visible:
+		var xf: Transform2D = _colors_swatch_tray.get_global_transform_with_canvas()
+		var tl: Vector2 = xf * Vector2.ZERO
+		var br: Vector2 = xf * _colors_swatch_tray.size
+		var min_p := Vector2(minf(tl.x, br.x), minf(tl.y, br.y))
+		var sz := Vector2(absf(br.x - tl.x), absf(br.y - tl.y))
+		return Vector4(min_p.x, min_p.y, sz.x, sz.y)
 	return Vector4.ZERO
