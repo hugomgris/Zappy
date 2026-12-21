@@ -17,8 +17,8 @@ usage() {
 cat <<EOF
 zappy.sh <command>
   list                      scenarios available (run_scripts/*.sh in WSL)
-  up <scenario> [--gui]     stop old run, build, run the scenario in THIS terminal (Ctrl-C stops it).
-                            --gui also opens the Windows GUI once the server port is up.
+  up <scenario> [--gui|--gfx] stop old run, build, run the scenario in THIS terminal (Ctrl-C stops it).
+                            --gui opens native Windows Godot; --gfx opens exported Linux bin/gfx.
   start                     start the server clock (SIGUSR1, toggles!). Needed for observer_* scenarios.
   gui [--editor]            open the Godot GUI / editor
   build                     build server (gnu17 workaround) + client
@@ -38,7 +38,7 @@ build() {
   echo "=== build client ===";  w make -C client || return 1
 }
 
-down() { w pkill -f 'zappy -p' >/dev/null 2>&1; w pkill -x client >/dev/null 2>&1; return 0; }
+down() { w pkill -f 'zappy -p' >/dev/null 2>&1; w pkill -x client >/dev/null 2>&1; wsl pkill -f 'bin/gfx' >/dev/null 2>&1; return 0; }
 
 wait_port() {   # up to 120 s
   for _ in $(seq 1 60); do
@@ -54,6 +54,13 @@ gui() {
   command -v cygpath >/dev/null 2>&1 && proj="$(cygpath -m "$proj")"
   if [ "$1" = "--editor" ]; then "$GODOT" --editor --path "$proj" &
   else "$GODOT" --path "$proj" & fi
+}
+
+gfx() {
+  local bin="$WIN_ROOT/bin/gfx"
+  [ -f "$bin" ] || { echo "Exported Linux binary not found: $bin"; return 1; }
+  local wsl_bin="/mnt/c${bin#/c}"
+  wsl -e "$wsl_bin" --display-driver x11 --audio-driver Dummy &
 }
 
 cmd=$1; shift
@@ -76,7 +83,9 @@ case "$cmd" in
   up)
     s=$1; shift
     [ -n "$s" ] || { usage; exit 1; }
-    use_gui=0; [ "$1" = "--gui" ] && use_gui=1
+    use_gui=0; use_gfx=0
+    [ "$1" = "--gui" ] && use_gui=1
+    [ "$1" = "--gfx" ] && use_gfx=1
     w test -f "run_scripts/$s.sh" || { echo "no such scenario: $s (try: list)"; exit 1; }
     down; sleep 1
     build || { echo "BUILD FAILED"; exit 1; }
@@ -86,6 +95,7 @@ case "$cmd" in
     (
       wait_port || exit 0
       [ $use_gui = 1 ] && { sleep 3; gui; }
+      [ $use_gfx = 1 ] && { sleep 3; gfx; }
       if [ $self_start = 0 ]; then
         echo ">>> clock is PAUSED (this scenario does not start it). When clients+GUI are connected run:"
         echo ">>>   ./run_scripts_windows/zappy.sh start"
