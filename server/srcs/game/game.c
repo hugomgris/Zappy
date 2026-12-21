@@ -2744,6 +2744,7 @@ static int m_game_spawn_resources(void* data, void* arg)
         T->items.mendiane += m_game_random_resource_count(m_ctx.d_mendiane);
         T->items.phiras += m_game_random_resource_count(m_ctx.d_phiras);
         T->items.thystame += m_game_random_resource_count(m_ctx.d_thystame);
+        m_gfx_notify_bct(x, y);
         changed_indices[changed_count++] = idx;
     }
 
