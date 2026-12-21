@@ -149,6 +149,7 @@ class Behavior {
 		void computeMissingStones();
 		VisionTile getNearestTileWithNeededResource();
 		void setPendingLevelUp(bool val) { _pendingLevelUp = val; }
+		void notifyPassiveIncantation(int64_t nowMs);
 		void setEasyMode(bool enabled) { _easyMode = enabled; }
 
 		bool shouldFork() const;

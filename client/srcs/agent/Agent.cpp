@@ -219,6 +219,9 @@ void Agent::processIncomingMessages(int64_t nowMs) {
 
 		switch (msg.type) {
 			case MsgType::Response:
+				if (msg.isInProgress() && !_sender.awaitingIncantation()) {
+					_behavior.notifyPassiveIncantation(nowMs);
+				}
 				_sender.processResponse(msg);
 				break;
 

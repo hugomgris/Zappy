@@ -17,6 +17,7 @@ struct RallyTracker {
 	int followedLeaderNonce = 0;
 	int64_t lastHereSentMs = 0;
 	int64_t lastRallyVisionMs = 0;
+	int64_t passiveIncantUntilMs = 0;
 	int childrenSpawned = 0;
 	std::unordered_set<int> confirmedPeers;
 };
@@ -49,13 +50,13 @@ static const std::vector<std::string> STONE_PRIORITY = {
 
 static int foodRallyForLevel(int level) {
     static const int table[7] = {
-        16,
-        24,
-        26,
-        34,
+        14,
+        20,
+        22,
+        28,
+        30,
         36,
-        46,
-        48,
+        38,
     };
     if (level < 1 || level > 7) return 24;
     return table[level - 1];
@@ -63,28 +64,35 @@ static int foodRallyForLevel(int level) {
 
 static int foodFollowForLevel(int level) {
     static const int table[7] = {
+        9,
         10,
         12,
-        14,
+        15,
+        16,
+        18,
         20,
-        22,
-        26,
-        28,
     };
-    if (level < 1 || level > 7) return 24;
+    if (level < 1 || level > 7) return 20;
     return table[level - 1];
 }
 
 static int foodSafeForLevel(int level) {
-    if (level >= 6) return 30;
-    if (level >= 4) return 22;
-    return 14;
+    if (level >= 6) return 22;
+    if (level >= 4) return 17;
+    return 12;
 }
 
 Behavior::Behavior(Sender& sender, WorldState& state, std::string& teamName) : _sender(sender), _state(state), _teamName(teamName) {
 	_sender.setAbandonedReplyHandler([this](const std::string& cmd, const ServerMessage& msg) {
 		onAbandonedReply(cmd, msg);
 	});
+}
+
+void Behavior::notifyPassiveIncantation(int64_t nowMs) {
+	auto& tr = g_rallyTrackers[this];
+	tr.passiveIncantUntilMs = nowMs + 5000;
+	clearNavPlan();
+	Logger::info("Behavior: passive elevation en cours received — locking on tile for ritual");
 }
 
 void Behavior::reconcileMovement(const std::string& command) {
@@ -194,6 +202,7 @@ void Behavior::disbandRally(bool wasLeader) {
 		auto& tr = g_rallyTrackers[this];
 		tr.followedLeaderNonce = 0;
 		tr.lastHereSentMs = 0;
+		tr.passiveIncantUntilMs = 0;
 		tr.confirmedPeers.clear();
 	}
 
@@ -269,6 +278,9 @@ void Behavior::tick(int64_t nowMs) {
 			_commandInFlight = false;
 		}
 	}
+	if (!_pendingLevelUp && nowMs < g_rallyTrackers[this].passiveIncantUntilMs) {
+		return; // Stay completely still on tile while ritual completes
+	}
 	if (hasCommandInFlight() || !_sender.idle() || !_deferred.empty()) return;
 
 	if (nowMs - _lastInventoryRefreshMs > 5000) {
@@ -280,9 +292,7 @@ void Behavior::tick(int64_t nowMs) {
 	}
 
 	if (_aiState == AIState::MovingToRally) {
-
-		bool navJustDrained = _navPlan.empty() && _waitingForBroadcast;
-		if (isVisionStale() && (navJustDrained || nowMs - _lastMovingToRallyVisionMs > 2000)) {
+		if (isVisionStale() && nowMs - _lastMovingToRallyVisionMs > 2500) {
 			_lastMovingToRallyVisionMs = nowMs;
 			refreshVision();
 			return;
@@ -297,6 +307,20 @@ void Behavior::tick(int64_t nowMs) {
 	if (_forkInProgress && _state.player.food() >= FOOD_SAFE &&
 		(_aiState == AIState::CollectFood || _aiState == AIState::CollectStones))
 		_aiState = AIState::WaitingForHatch;
+
+	if (_pendingLevelUp && _aiState != AIState::Incantating && !_sender.awaitingIncantation()) {
+		_pendingLevelUp = false;
+		g_rallyTrackers[this].passiveIncantUntilMs = 0;
+		if (_state.player.level < 8) _state.player.level++;
+		Logger::info("Behavior: passive level_up — now level " + std::to_string(_state.player.level));
+		disbandRally(false);
+		_stonesPlaced = false;
+		_incantationReady = false;
+		_aiState = (_state.player.level >= 8) ? AIState::Idle : AIState::CollectStones;
+		setInventoryStale();
+		setVisionStale();
+		return;
+	}
 
 	switch (_aiState) {
 		case AIState::CollectFood:      tickCollectFood();				break;
@@ -881,7 +905,7 @@ void Behavior::tickMovingToRally(int64_t nowMs) {
 		_commandInFlight = true;
 		submitCommand("prend nourriture", [this](const ServerMessage& msg) {
 			_commandInFlight = false;
-			if (msg.isOk()) _state.player.inventory.nourriture++;
+			if (msg.isOk()) { _state.player.inventory.nourriture++; setInventoryStale(); }
 			setVisionStale();
 		});
 		return;
@@ -932,7 +956,7 @@ void Behavior::tickRallying(int64_t nowMs) {
         return;
     }
 
-	if (_state.player.food() < FOOD_CRITICAL) {
+	if (_state.player.food() < (_isLeader ? 4 : 3)) {
 		Logger::warn("Behavior: Rallying — food critical, disbanding");
 		bool wasLeader = _isLeader;
 		disbandRally(wasLeader);
@@ -1186,7 +1210,13 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 
 		{
 			auto& tr = g_rallyTrackers[this];
+			if (_lastTickMs < tr.passiveIncantUntilMs) {
+				return; // Locked in active incantation on current tile
+			}
 			if (otherNonce != 0 && tr.followedLeaderNonce != 0 && otherNonce != tr.followedLeaderNonce) {
+				if (_aiState == AIState::Rallying && _broadcastDirection == 0 && direction != 0) {
+					return; // Already assembled on our leader's tile; don't walk off when leader enters Incantating!
+				}
 				if (otherNonce < tr.followedLeaderNonce &&
 					(_aiState == AIState::MovingToRally || _aiState == AIState::Rallying)) {
 					return; // Stick with the higher-nonce leader to prevent split-brain
