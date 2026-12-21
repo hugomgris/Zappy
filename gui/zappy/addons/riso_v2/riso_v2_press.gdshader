@@ -1,10 +1,11 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-// 0 = final 2-ink press print
+// 0 = final 3-ink press print
 // 1 = ink0 coverage (greyscale, at ink0 registration)
 // 2 = ink1 coverage (greyscale, at ink1 registration)
-// 3 = no-ink / occupancy mask (unshifted)
+// 3 = ink2 coverage (greyscale, at ink2 registration)
+// 4 = no-ink / occupancy mask (unshifted)
 uniform int debug_view = 0;
 
 // Paper & Inks
@@ -22,6 +23,12 @@ uniform float ink1_angle_deg = 45.0;
 uniform float ink1_pitch_px = 5.0;
 uniform vec2 ink1_reg_px = vec2(-1.5, 1.2);
 
+uniform vec3 ink2_color : source_color = vec3(1.0, 0.78, 0.0); // Sunflower Yellow
+uniform float ink2_opacity : hint_range(0.0, 1.0) = 0.90;
+uniform float ink2_angle_deg = 75.0;
+uniform float ink2_pitch_px = 5.0;
+uniform vec2 ink2_reg_px = vec2(1.2, -1.0);
+
 // Screen character
 uniform float dot_softness : hint_range(0.0, 2.0) = 0.65;
 uniform float dot_jitter : hint_range(0.0, 1.0) = 0.18;
@@ -34,7 +41,7 @@ uniform float ink_unevenness : hint_range(0.0, 0.35) = 0.16;
 uniform float ink_unevenness_scale_px : hint_range(32.0, 512.0) = 180.0;
 uniform float ink_mottle_scale_px : hint_range(2.0, 64.0) = 5.0;
 
-// Quantized press boil (0.0 = static; maps cleanly to ColorManager shimmer later)
+// Quantized press boil (0.0 = static; maps cleanly to ColorManager shimmer)
 uniform float boil_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float boil_fps : hint_range(1.0, 12.0) = 4.0;
 
@@ -113,25 +120,34 @@ void fragment() {
 		riso_hash(vec2(boil_step, 17.3)) - 0.5,
 		riso_hash(vec2(boil_step, 29.1)) - 0.5
 	) * 1.2 * boil_strength) : vec2(0.0);
+	vec2 boil_reg2 = boil_strength > 0.001 ? (vec2(
+		riso_hash(vec2(boil_step, 43.7)) - 0.5,
+		riso_hash(vec2(boil_step, 59.3)) - 0.5
+	) * 1.2 * boil_strength) : vec2(0.0);
 
 	vec2 reg0 = ink0_reg_px + boil_reg0;
 	vec2 reg1 = ink1_reg_px + boil_reg1;
+	vec2 reg2 = ink2_reg_px + boil_reg2;
 
 	vec4 buf0 = sample_buffer(TEXTURE, UV + reg0 * texel);
 	vec4 buf1 = sample_buffer(TEXTURE, UV + reg1 * texel);
+	vec4 buf2 = sample_buffer(TEXTURE, UV + reg2 * texel);
 
 	float cov0 = buf0.r;
 	float cov1 = buf1.g;
+	float cov2 = buf2.b;
 
 	if (debug_view == 1) {
 		COLOR = vec4(vec3(cov0), 1.0);
 	} else if (debug_view == 2) {
 		COLOR = vec4(vec3(cov1), 1.0);
 	} else if (debug_view == 3) {
+		COLOR = vec4(vec3(cov2), 1.0);
+	} else if (debug_view == 4) {
 		vec4 base = sample_buffer(TEXTURE, UV);
 		if (base.a <= 0.01) {
 			COLOR = vec4(0.15, 0.15, 0.15, 1.0);
-		} else if (base.r <= 0.001 && base.g <= 0.001) {
+		} else if (base.r <= 0.001 && base.g <= 0.001 && base.b <= 0.001) {
 			COLOR = vec4(0.0, 0.85, 0.9, 1.0);
 		} else {
 			COLOR = vec4(1.0, 1.0, 1.0, 1.0);
@@ -139,13 +155,16 @@ void fragment() {
 	} else {
 		float hit0 = halftone_hit(px + reg0, cov0, ink0_angle_deg, ink0_pitch_px, 1.0 + boil_step * 0.37);
 		float hit1 = halftone_hit(px + reg1, cov1, ink1_angle_deg, ink1_pitch_px, 14.0 + boil_step * 0.53);
+		float hit2 = halftone_hit(px + reg2, cov2, ink2_angle_deg, ink2_pitch_px, 29.0 + boil_step * 0.71);
 
 		// Random uncorrelated 2D jumps per boil step (no directional scrolling)
-		vec2 jmp_g  = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 1.3)),  riso_hash(vec2(boil_step, 7.9)))  * 97.0 : vec2(0.0);
-		vec2 jmp_b0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 13.7)), riso_hash(vec2(boil_step, 23.1))) * 97.0 : vec2(0.0);
-		vec2 jmp_f0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 31.3)), riso_hash(vec2(boil_step, 41.9))) * 97.0 : vec2(0.0);
-		vec2 jmp_b1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 53.1)), riso_hash(vec2(boil_step, 61.7))) * 97.0 : vec2(0.0);
-		vec2 jmp_f1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 71.3)), riso_hash(vec2(boil_step, 83.9))) * 97.0 : vec2(0.0);
+		vec2 jmp_g  = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 1.3)),   riso_hash(vec2(boil_step, 7.9)))   * 97.0 : vec2(0.0);
+		vec2 jmp_b0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 13.7)),  riso_hash(vec2(boil_step, 23.1)))  * 97.0 : vec2(0.0);
+		vec2 jmp_f0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 31.3)),  riso_hash(vec2(boil_step, 41.9)))  * 97.0 : vec2(0.0);
+		vec2 jmp_b1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 53.1)),  riso_hash(vec2(boil_step, 61.7)))  * 97.0 : vec2(0.0);
+		vec2 jmp_f1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 71.3)),  riso_hash(vec2(boil_step, 83.9)))  * 97.0 : vec2(0.0);
+		vec2 jmp_b2 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 97.1)),  riso_hash(vec2(boil_step, 103.3))) * 97.0 : vec2(0.0);
+		vec2 jmp_f2 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 113.7)), riso_hash(vec2(boil_step, 127.9))) * 97.0 : vec2(0.0);
 
 		// Subtle uncoated paper fiber grain
 		float grain = value_noise(px / max(paper_grain_scale_px, 1.0) + jmp_g) - 0.5;
@@ -156,13 +175,17 @@ void fragment() {
 		float fine0  = value_noise(px / max(ink_mottle_scale_px, 1.0)     + vec2(11.4, 3.7) + jmp_f0) - 0.5;
 		float broad1 = value_noise(px / max(ink_unevenness_scale_px, 1.0) + vec2(19.8, 6.3) + jmp_b1) - 0.5;
 		float fine1  = value_noise(px / max(ink_mottle_scale_px, 1.0)     + vec2(27.6, 2.9) + jmp_f1) - 0.5;
+		float broad2 = value_noise(px / max(ink_unevenness_scale_px, 1.0) + vec2(35.1, 4.9) + jmp_b2) - 0.5;
+		float fine2  = value_noise(px / max(ink_mottle_scale_px, 1.0)     + vec2(43.2, 9.1) + jmp_f2) - 0.5;
 
 		float tooth = grain * 0.35;
 		float uneven0 = (broad0 * 0.30 + fine0 * 0.70 - tooth) * 2.0 * ink_unevenness;
 		float uneven1 = (broad1 * 0.30 + fine1 * 0.70 - tooth) * 2.0 * ink_unevenness;
+		float uneven2 = (broad2 * 0.30 + fine2 * 0.70 - tooth) * 2.0 * ink_unevenness;
 
 		sheet = lay_ink(sheet, ink0_color, hit0, clamp(ink0_opacity + uneven0, 0.0, 1.0));
 		sheet = lay_ink(sheet, ink1_color, hit1, clamp(ink1_opacity + uneven1, 0.0, 1.0));
+		sheet = lay_ink(sheet, ink2_color, hit2, clamp(ink2_opacity + uneven2, 0.0, 1.0));
 		COLOR = vec4(clamp(sheet, vec3(0.0), vec3(1.0)), 1.0);
 	}
 }

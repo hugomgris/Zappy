@@ -8,7 +8,13 @@ var _tiles: Dictionary = {} # Vector2i -> TileController
 var _tile_scenes: Dictionary # TileType -> PackedScene
 var _built_once: bool = false
 
+var _riso_3d_shader: Shader = preload("res://addons/riso_v2/riso_v2_3d.gdshader")
+var _mat_tile_light: ShaderMaterial
+var _mat_tile_dark: ShaderMaterial
+
 func _ready() -> void:
+	_mat_tile_light = _make_riso_mat(0.14, 0.0, 0.56, Vector3(0.0, 0.0, 0.0))
+	_mat_tile_dark  = _make_riso_mat(0.55, 0.0, 1.0, Vector3(0.0, 0.48, 0.0))
 	_tile_scenes = {
 		GameConfig.TileType.RED_LIGHT:
 			preload("res://scenes/world/tiles/tile_RED_light.tscn"),
@@ -38,6 +44,7 @@ func _build_map() -> void:
 			var pos := Vector2i(x, y)
 			var tile_type: GameConfig.TileType = PatternBuilder.tile_type_for(pos.x, pos.y)
 			var tile: Area3D = _tile_scenes[tile_type].instantiate()
+			_apply_riso_material(tile, _mat_tile_light if tile_type == GameConfig.TileType.RED_LIGHT else _mat_tile_dark)
 			tile.position = Vector3(x * spacing, 0.0, y * spacing)
 			tile.setup(pos)
 			add_child(tile)
@@ -60,3 +67,20 @@ func _on_tile_hovered(pos: Vector2i) -> void:
 
 func _on_tile_unhovered(pos: Vector2i) -> void:
 	TooltipManager.hide_all()
+
+func _make_riso_mat(cov0: float, cov1: float, shadow_boost: float = 0.56, shadow_overprint: Vector3 = Vector3.ZERO) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _riso_3d_shader
+	m.set_shader_parameter("ink0_coverage", cov0)
+	m.set_shader_parameter("ink1_coverage", cov1)
+	m.set_shader_parameter("shading_strength", 1.0)
+	m.set_shader_parameter("shadow_density_boost", shadow_boost)
+	m.set_shader_parameter("highlight_lift", 0.0)
+	m.set_shader_parameter("shadow_overprint", shadow_overprint)
+	return m
+
+func _apply_riso_material(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		node.material_override = mat
+	for child in node.get_children():
+		_apply_riso_material(child, mat)

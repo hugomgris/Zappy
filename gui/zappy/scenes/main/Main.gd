@@ -5,7 +5,7 @@ extends Control
 @onready var logo_viewport: SubViewport = %LogoViewport
 @onready var post_processing: SubViewportContainer = $PostProcessing
 @onready var tooltips: Control = $PostProcessing/Compositor/Tooltips
-@onready var start_button: Button = $CanvasLayer/StartButton
+@onready var start_button: Button = $PostProcessing/Compositor/StartButton
 @onready var compositor: SubViewport = $PostProcessing/Compositor
 
 @export var map_size := Vector2i(10, 10)
@@ -24,9 +24,12 @@ func _ready() -> void:
 	GameData.world_initialized.connect(_on_world_initialized, CONNECT_ONE_SHOT)
 	
 	ColorManager.ink_shimmer_changed.connect(_on_ink_shimmer_changed)
+	ColorManager.palette_changed.connect(_on_palette_changed)
 	TimeManager.time_value_changed.connect(_on_time_value_changed)
 	
 	_fetch_shader_material()
+	_on_palette_changed(ColorManager.get_palette())
+	_style_start_button_riso_v2()
 
 	if AppState.use_mock:
 		GameData.using_mock = true
@@ -203,7 +206,7 @@ func _fetch_shader_material() -> void:
 	_shader = post_processing.material
 
 func _on_ink_shimmer_changed(value: float) -> void:
-	_shader.set_shader_parameter("frame_ink_shimmer", value)
+	_shader.set_shader_parameter("boil_strength", clampf(value, 0.0, 1.0))
 	
 func _on_time_value_changed(value: int) -> void:
 	if AppState.use_mock:
@@ -216,3 +219,84 @@ func _exit_tree() -> void:
 		ServerConnectionManager.raw_message_received.disconnect(ProtocolParser.handle)
 	if ProtocolParser.event_received.is_connected(_on_server_event):
 		ProtocolParser.event_received.disconnect(_on_server_event)
+
+# --- Dev Capture Pipeline (F12) ---
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F12:
+		_capture_frame()
+	elif event.keycode == KEY_C:
+		if event.shift_pressed:
+			ColorManager.prev_palette()
+		else:
+			ColorManager.next_palette()
+
+func _capture_frame() -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var dir_path := ProjectSettings.globalize_path("res://captures")
+	DirAccess.make_dir_recursive_absolute(dir_path)
+
+	var boil_val: float = 0.0
+	if _shader != null:
+		var p_val = _shader.get_shader_parameter("boil_strength")
+		if p_val != null:
+			boil_val = float(p_val)
+
+	var sz := get_viewport().get_visible_rect().size
+	var ts := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
+	var pal_id: String = str(ColorManager.get_palette().get("id", "default"))
+	var fname := "zappy_v2_%s_%dx%d_boil%.2f_%s.png" % [pal_id, int(sz.x), int(sz.y), boil_val, ts]
+	var full_path := dir_path.path_join(fname)
+	var err := img.save_png(full_path)
+	if err == OK:
+		print("[Capture] Saved: ", full_path)
+	else:
+		push_error("[Capture] Failed to save: " + full_path)
+
+func _style_start_button_riso_v2() -> void:
+	if not start_button:
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://addons/riso_v2/riso_v2_2d.gdshader")
+	mat.set_shader_parameter("ink0_coverage", 1.0)
+	mat.set_shader_parameter("ink1_coverage", 1.0)
+	mat.set_shader_parameter("ink2_coverage", 1.0)
+	mat.set_shader_parameter("coverage_mode", 3) # DirectRGB
+	start_button.material = mat
+
+	var style_normal := StyleBoxFlat.new()
+	style_normal.bg_color = Color(0.75, 0.80, 0.0, 1.0)     # Purple
+	style_normal.border_color = Color(0.0, 0.0, 0.0, 1.0)   # Paper-white die-cut border
+	style_normal.set_border_width_all(4)
+	style_normal.set_corner_radius_all(8)
+	style_normal.content_margin_left = 20.0
+	style_normal.content_margin_right = 20.0
+	style_normal.content_margin_top = 12.0
+	style_normal.content_margin_bottom = 12.0
+
+	var style_hover := style_normal.duplicate()
+	style_hover.bg_color = Color(1.0, 0.0, 0.55, 1.0)       # Red-Coral on hover
+
+	start_button.add_theme_stylebox_override("normal", style_normal)
+	start_button.add_theme_stylebox_override("disabled", style_normal)
+	start_button.add_theme_stylebox_override("focus", style_normal)
+	start_button.add_theme_stylebox_override("hover", style_hover)
+	start_button.add_theme_stylebox_override("pressed", style_hover)
+
+	var paper_white := Color(0.0, 0.0, 0.0, 1.0)
+	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color", "font_focus_color"]:
+		start_button.add_theme_color_override(color_name, paper_white)
+
+func _on_palette_changed(palette: Dictionary) -> void:
+	if _shader == null:
+		return
+	_shader.set_shader_parameter("paper", palette["paper"])
+	_shader.set_shader_parameter("ink0_color", palette["ink0"])
+	_shader.set_shader_parameter("ink1_color", palette["ink1"])
+	_shader.set_shader_parameter("ink2_color", palette["ink2"])
+	var op: Vector3 = palette.get("opacities", Vector3(0.88, 0.87, 0.90))
+	_shader.set_shader_parameter("ink0_opacity", op.x)
+	_shader.set_shader_parameter("ink1_opacity", op.y)
+	_shader.set_shader_parameter("ink2_opacity", op.z)

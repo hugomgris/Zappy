@@ -8,10 +8,25 @@ const LEADER_PULSE_SCALES: Array[float] = [1.0, 0.98, 0.96, 0.94, 0.96, 0.98]
 const LEADER_PULSE_SCALES_HOVERED: Array[float] = [1.0, 0.95, 0.90, 0.85, 0.90, 0.95]
 const LEADER_PULSE_FPS: float = 2.0
 
-const COLOR_A      = Color(0.0, 0.485, 0.0, 1.0)
-const COLOR_B      = Color(0.0, 0.0, 0.485, 1.0)
-const BORDER_COLOR = Color(0.854, 0.854, 0.854, 1.0)
 const BORDER_WIDTH = 8.0
+
+# Risograph V2 3-ink coverages (x = Pink, y = Blue, z = Yellow)
+const RISO_2D_SHADER: Shader = preload("res://addons/riso_v2/riso_v2_2d.gdshader")
+# false = opaque paper-white gutters (separated at rest + clean white margin on hover)
+# true  = fully transparent gutters (Outer hidden even on hover)
+const TRANSPARENT_BORDERS: bool = false
+const COV_KNOCKOUT     := Vector3(0.0,  0.0, 0.0)  # Bare paper white
+const COV_CELL_ODD     := Vector3(0.75, 0.80, 0.0) # Purple (Pink + Blue overprint)
+const COV_CELL_EVEN    := Vector3(0.15, 0.0, 0.95) # Warm Marigold Yellow
+const COV_ART_PLAYER   := Vector3(0.15, 1.0, 0.0)  # Deep Blue (+ white outlines)
+const COV_ART_RESOURCE := Vector3(1.0,  0.0, 0.60) # Red-Coral (+ white outlines)
+const RESOURCE_ANIMS: Array[String] = [
+	"Nourriture", "Linemate", "Deraumere", "Sibur", "Mendiane", "Phiras", "Thystame"
+]
+const PLAYER_ANIMS: Array[String] = [
+	"Piry", "Cuby", "Bally", "Octy", "Cily", "Plusy"
+]
+static var _riso_mats: Dictionary = {}
 
 @onready var _positions: Node2D = $Positions
 @onready var _animations: Node2D = $Animations
@@ -74,9 +89,8 @@ func _ready() -> void:
 			_on_leader_update(GameData.leader_team, GameData.leading_level)
 	else:
 		pick_animation()
-	set_outer_color()
-	set_inner_color()
 	set_up_sliders()
+	_apply_riso_v2()
 
 func _process(delta: float) -> void:
 	if not is_number_cell:
@@ -93,7 +107,6 @@ func _process(delta: float) -> void:
 			var s: float = LEADER_PULSE_SCALES[_pulse_step]
 			_leader_cell.scale = Vector2(s, s)
 	
-
 func on_mouse_entered() -> void:
 	_positions.scale = Vector2(2.0, 2.0)
 	if is_number_cell:
@@ -144,43 +157,6 @@ func pick_position() -> void:
 	else:
 		push_error("FrameCellController: couldn't find position node from string {%s}" % fixed_position)
 
-func set_outer_color() -> void:
-	var selected_outer: ColorRect = _selected_position.get_node_or_null("Outer")
-	if selected_outer:
-		selected_outer.color = BORDER_COLOR
-	else:
-		push_error("FrameCellController: failed to find target inner ColorRect node")
-
-func set_inner_color() -> void:
-	var selected_color: Color = Color.BLACK
-	
-	if odd:
-		selected_color = COLOR_B
-	else:
-		selected_color = COLOR_A
-		
-	var selected_inner: ColorRect = _selected_position.get_node_or_null("Inner")
-	if selected_inner:
-		selected_inner.color = selected_color
-	else:
-		push_error("FrameCellController: failed to find target inner ColorRect node")
-		
-func set_scaled_inner_color() -> void:
-	if not _is_scaled: return
-	
-	var selected_color: Color = Color.BLACK
-	
-	if odd:
-		selected_color = COLOR_B
-	else:
-		selected_color = COLOR_A
-		
-	var selected_inner: ColorRect = _scaled_position.get_node_or_null("Inner")
-	if selected_inner:
-		selected_inner.color = selected_color
-	else:
-		push_error("FrameCellController: failed to find target inner ColorRect node")
-		
 func pick_animation() -> void:
 	for i in range(_animations.get_children().size() - 1):
 		var child: AnimatedSprite2D = _animations.get_child(i)
@@ -247,7 +223,6 @@ func _switch_to_scaled_layout() -> void:
 	
 	_scaled_position = scaled_position
 	_is_scaled = true
-	set_scaled_inner_color()
 	
 	if _slider:
 		_set_slider_to_hovered_position()
@@ -311,7 +286,6 @@ func set_up_sliders() -> void:
 				TimeManager.set_time_value(int(v))
 			)
 			
-
 func _set_slider_to_hovered_position() -> void:
 	_slider.z_index += 30
 	_slider.position.x -= 35
@@ -336,3 +310,64 @@ func _on_leader_update(new_leader: String, new_level: int) -> void:
 	_leader_name.text = TextHelper.center(_leader_name.text)
 	_leader_name.text = TextHelper.size(_leader_name.text, 16)
 	_current_max_level.texture = _level_sprites[new_level]
+
+static func _get_riso_mat(cov: Vector3, mode: int) -> ShaderMaterial:
+	var key := "%s_%d" % [cov, mode]
+	if not _riso_mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = RISO_2D_SHADER
+		m.set_shader_parameter("ink0_coverage", cov.x)
+		m.set_shader_parameter("ink1_coverage", cov.y)
+		m.set_shader_parameter("ink2_coverage", cov.z)
+		m.set_shader_parameter("coverage_mode", mode)
+		_riso_mats[key] = m
+	return _riso_mats[key]
+
+func _apply_riso_v2() -> void:
+	# 1. Cell borders (separated paper gutters) & alternating Purple / Yellow backgrounds
+	var mat_knockout := _get_riso_mat(COV_KNOCKOUT, 0)
+	var mat_inner    := _get_riso_mat(COV_CELL_ODD if odd else COV_CELL_EVEN, 0)
+	if _positions:
+		for layout in _positions.get_children():
+			var outer: CanvasItem = layout.get_node_or_null("Outer")
+			if outer:
+				outer.visible = not TRANSPARENT_BORDERS
+				outer.material = mat_knockout
+			var inner: CanvasItem = layout.get_node_or_null("Inner")
+			if inner:
+				inner.material = mat_inner
+
+	# 2. Animated sprites
+	# - Characters & resources: Darkness mode (2) -> white outlines print as paper, dark bodies print in full ink
+	# - Letters & UI icons (white on transparent): Uniform mode (0) at (0,0,0) -> paper-white knockout
+	var mat_art := mat_knockout
+	if fixed_animation in RESOURCE_ANIMS:
+		mat_art = _get_riso_mat(COV_ART_RESOURCE, 2)
+	elif fixed_animation in PLAYER_ANIMS:
+		mat_art = _get_riso_mat(COV_ART_PLAYER, 2)
+	if _animations:
+		for anim in _animations.get_children():
+			if anim is CanvasItem:
+				anim.material = mat_art
+
+	# 3. Leader badge, console log, and sliders -> crisp paper-white knockouts
+	if _leader_cell:
+		if _current_max_level:
+			_current_max_level.material = mat_knockout
+		if _top_text:
+			_top_text.material = mat_knockout
+		if _leader_name:
+			_leader_name.material = mat_knockout
+
+	var console_log := get_node_or_null("ConsoleLog")
+	if console_log:
+		_apply_riso_to_labels(console_log, mat_knockout)
+
+	if _slider:
+		_slider.material = mat_knockout
+
+func _apply_riso_to_labels(node: Node, mat: Material) -> void:
+	if node is RichTextLabel or node is Label:
+		node.material = mat
+	for child in node.get_children():
+		_apply_riso_to_labels(child, mat)
