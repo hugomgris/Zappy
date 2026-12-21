@@ -4,7 +4,8 @@ render_mode unshaded, cull_disabled, shadows_disabled, ambient_light_disabled,
 
 uniform float ink0_coverage : hint_range(0.0, 1.0) = 1.0;
 uniform float ink1_coverage : hint_range(0.0, 1.0) = 0.0;
-// Optional: multiply uniform coverage by mesh vertex colors (R = ink0, G = ink1).
+uniform float ink2_coverage : hint_range(0.0, 1.0) = 0.0;
+// Optional: multiply uniform coverage by mesh vertex colors (R = ink0, G = ink1, B = ink2).
 uniform bool use_vertex_color = false;
 
 // Invert the SDR SubViewport's linear->sRGB output transform so exact
@@ -18,10 +19,9 @@ vec3 srgb_to_linear(vec3 c) {
 }
 
 void fragment() {
-	vec2 cov_rg = vec2(ink0_coverage, ink1_coverage);
+	vec3 cov = vec3(ink0_coverage, ink1_coverage, ink2_coverage);
 	if (use_vertex_color) {
-		cov_rg *= COLOR.rg;
+		cov *= COLOR.rgb;
 	}
-	vec3 cov = clamp(vec3(cov_rg, 0.0), vec3(0.0), vec3(1.0));
-	ALBEDO = srgb_to_linear(cov);
+	ALBEDO = srgb_to_linear(clamp(cov, vec3(0.0), vec3(1.0)));
 }

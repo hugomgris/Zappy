@@ -13,6 +13,24 @@ const COLOR_B      = Color(0.0, 0.0, 0.485, 1.0)
 const BORDER_COLOR = Color(0.854, 0.854, 0.854, 1.0)
 const BORDER_WIDTH = 8.0
 
+# Risograph V2 3-ink coverages (x = Pink, y = Blue, z = Yellow)
+const RISO_2D_SHADER: Shader = preload("res://addons/riso_v2/riso_v2_2d.gdshader")
+# false = opaque paper-white gutters (separated at rest + clean white margin on hover)
+# true  = fully transparent gutters (Outer hidden even on hover)
+const TRANSPARENT_BORDERS: bool = false
+const COV_KNOCKOUT     := Vector3(0.0,  0.0, 0.0)  # Bare paper white
+const COV_CELL_ODD     := Vector3(0.75, 0.80, 0.0) # Purple (Pink + Blue overprint)
+const COV_CELL_EVEN    := Vector3(0.15, 0.0, 0.95) # Warm Marigold Yellow
+const COV_ART_PLAYER   := Vector3(0.15, 1.0, 0.0)  # Deep Blue (+ white outlines)
+const COV_ART_RESOURCE := Vector3(1.0,  0.0, 0.60) # Red-Coral (+ white outlines)
+const RESOURCE_ANIMS: Array[String] = [
+	"Nourriture", "Linemate", "Deraumere", "Sibur", "Mendiane", "Phiras", "Thystame"
+]
+const PLAYER_ANIMS: Array[String] = [
+	"Piry", "Cuby", "Bally", "Octy", "Cily", "Plusy"
+]
+static var _riso_mats: Dictionary = {}
+
 @onready var _positions: Node2D = $Positions
 @onready var _animations: Node2D = $Animations
 @onready var _collider: CollisionShape2D = $Collider
@@ -77,6 +95,7 @@ func _ready() -> void:
 	set_outer_color()
 	set_inner_color()
 	set_up_sliders()
+	_apply_riso_v2()
 
 func _process(delta: float) -> void:
 	if not is_number_cell:
@@ -336,3 +355,64 @@ func _on_leader_update(new_leader: String, new_level: int) -> void:
 	_leader_name.text = TextHelper.center(_leader_name.text)
 	_leader_name.text = TextHelper.size(_leader_name.text, 16)
 	_current_max_level.texture = _level_sprites[new_level]
+
+static func _get_riso_mat(cov: Vector3, mode: int) -> ShaderMaterial:
+	var key := "%s_%d" % [cov, mode]
+	if not _riso_mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = RISO_2D_SHADER
+		m.set_shader_parameter("ink0_coverage", cov.x)
+		m.set_shader_parameter("ink1_coverage", cov.y)
+		m.set_shader_parameter("ink2_coverage", cov.z)
+		m.set_shader_parameter("coverage_mode", mode)
+		_riso_mats[key] = m
+	return _riso_mats[key]
+
+func _apply_riso_v2() -> void:
+	# 1. Cell borders (separated paper gutters) & alternating Purple / Yellow backgrounds
+	var mat_knockout := _get_riso_mat(COV_KNOCKOUT, 0)
+	var mat_inner    := _get_riso_mat(COV_CELL_ODD if odd else COV_CELL_EVEN, 0)
+	if _positions:
+		for layout in _positions.get_children():
+			var outer: CanvasItem = layout.get_node_or_null("Outer")
+			if outer:
+				outer.visible = not TRANSPARENT_BORDERS
+				outer.material = mat_knockout
+			var inner: CanvasItem = layout.get_node_or_null("Inner")
+			if inner:
+				inner.material = mat_inner
+
+	# 2. Animated sprites
+	# - Characters & resources: Darkness mode (2) -> white outlines print as paper, dark bodies print in full ink
+	# - Letters & UI icons (white on transparent): Uniform mode (0) at (0,0,0) -> paper-white knockout
+	var mat_art := mat_knockout
+	if fixed_animation in RESOURCE_ANIMS:
+		mat_art = _get_riso_mat(COV_ART_RESOURCE, 2)
+	elif fixed_animation in PLAYER_ANIMS:
+		mat_art = _get_riso_mat(COV_ART_PLAYER, 2)
+	if _animations:
+		for anim in _animations.get_children():
+			if anim is CanvasItem:
+				anim.material = mat_art
+
+	# 3. Leader badge, console log, and sliders -> crisp paper-white knockouts
+	if _leader_cell:
+		if _current_max_level:
+			_current_max_level.material = mat_knockout
+		if _top_text:
+			_top_text.material = mat_knockout
+		if _leader_name:
+			_leader_name.material = mat_knockout
+
+	var console_log := get_node_or_null("ConsoleLog")
+	if console_log:
+		_apply_riso_to_labels(console_log, mat_knockout)
+
+	if _slider:
+		_slider.material = mat_knockout
+
+func _apply_riso_to_labels(node: Node, mat: Material) -> void:
+	if node is RichTextLabel or node is Label:
+		node.material = mat
+	for child in node.get_children():
+		_apply_riso_to_labels(child, mat)
