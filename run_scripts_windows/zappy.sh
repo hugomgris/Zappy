@@ -98,8 +98,12 @@ case "$cmd" in
       [ $use_gfx = 1 ] && { sleep 3; gfx; }
       if [ $self_start = 0 ]; then
         if [ $use_gui = 0 ] && [ $use_gfx = 0 ]; then
-          sleep 2
-          echo ">>> headless mode: auto-starting server clock at -t 100"
+          for _w in $(seq 1 30); do
+            if w pgrep -f "client/client" >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          sleep 3
+          echo ">>> headless mode: auto-starting server clock at -t 100 (after clients connected)"
           w bash -c 'cd server && ./run.sh'
         else
           echo ">>> clock is PAUSED (this scenario does not start it). When clients+GUI are connected run:"

@@ -15,16 +15,18 @@ namespace {
 struct RallyTracker {
 	int selfId = (std::rand() % 900000) + 100000;
 	int followedLeaderNonce = 0;
+	int64_t lastLeaderBeaconMs = 0;
 	int64_t lastHereSentMs = 0;
 	int64_t lastRallyVisionMs = 0;
 	int64_t passiveIncantUntilMs = 0;
+	bool passiveKoPending = false;
 	int childrenSpawned = 0;
 	std::unordered_set<int> confirmedPeers;
 };
 std::unordered_map<const Behavior*, RallyTracker> g_rallyTrackers;
 
 int64_t rallyTimeoutForLevel(int level) {
-	return (level >= 6) ? 35000 : 25000;
+	return (level >= 6) ? 20000 : 14000;
 }
 }
 
@@ -90,9 +92,26 @@ Behavior::Behavior(Sender& sender, WorldState& state, std::string& teamName) : _
 
 void Behavior::notifyPassiveIncantation(int64_t nowMs) {
 	auto& tr = g_rallyTrackers[this];
-	tr.passiveIncantUntilMs = nowMs + 5000;
+	tr.passiveIncantUntilMs = nowMs + 3600;
+	tr.passiveKoPending = true;
 	clearNavPlan();
 	Logger::info("Behavior: passive elevation en cours received — locking on tile for ritual");
+}
+
+bool Behavior::consumePassiveIncantationKo(int64_t nowMs) {
+	auto& tr = g_rallyTrackers[this];
+	if (tr.passiveKoPending && nowMs <= tr.passiveIncantUntilMs + 1500) {
+		tr.passiveKoPending = false;
+		tr.passiveIncantUntilMs = 0;
+		return true;
+	}
+	return false;
+}
+
+void Behavior::clearPassiveIncantation() {
+	auto& tr = g_rallyTrackers[this];
+	tr.passiveKoPending = false;
+	tr.passiveIncantUntilMs = 0;
 }
 
 void Behavior::reconcileMovement(const std::string& command) {
@@ -201,6 +220,7 @@ void Behavior::disbandRally(bool wasLeader) {
 	{
 		auto& tr = g_rallyTrackers[this];
 		tr.followedLeaderNonce = 0;
+		tr.lastLeaderBeaconMs = 0;
 		tr.lastHereSentMs = 0;
 		tr.passiveIncantUntilMs = 0;
 		tr.confirmedPeers.clear();
@@ -283,7 +303,7 @@ void Behavior::tick(int64_t nowMs) {
 	}
 	if (hasCommandInFlight() || !_sender.idle() || !_deferred.empty()) return;
 
-	if (nowMs - _lastInventoryRefreshMs > 5000) {
+	if (nowMs - _lastInventoryRefreshMs > 1500) {
 		_lastInventoryRefreshMs = nowMs;
 		if (!isInventoryStale() && !hasCommandInFlight()) {
 			refreshInventory();
@@ -822,6 +842,7 @@ void Behavior::tickIncantating() {
 
 	if (!stonesOk) {
 		Logger::warn("Behavior: stones missing after placement, back to CollectStones");
+		disbandRally(_isLeader);
 		_stonesPlaced = false;
 		_incantationReady = false;
 		_aiState = AIState::CollectStones;
@@ -956,12 +977,24 @@ void Behavior::tickRallying(int64_t nowMs) {
         return;
     }
 
-	if (_state.player.food() < (_isLeader ? 4 : 3)) {
+	if (_state.player.food() < FOOD_CRITICAL) {
 		Logger::warn("Behavior: Rallying — food critical, disbanding");
 		bool wasLeader = _isLeader;
 		disbandRally(wasLeader);
 		_aiState = AIState::CollectFood;
 		return;
+	}
+
+	if (!_isLeader) {
+		auto& tr = g_rallyTrackers[this];
+		if (tr.lastLeaderBeaconMs > 0 && nowMs - tr.lastLeaderBeaconMs > 4500 &&
+			nowMs >= tr.passiveIncantUntilMs) {
+			Logger::warn("Behavior: Rallying — leader beacon silent for 4.5s, disbanding");
+			disbandRally(false);
+			_aiState = (_state.player.food() < foodSafeForLevel(_state.player.level))
+				? AIState::CollectFood : AIState::CollectStones;
+			return;
+		}
 	}
 
 
@@ -1189,7 +1222,8 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (level != _state.player.level) return;
 
 		if (_isLeader) {
-			if (otherNonce > _leaderNonce) {
+			// Never yield once peers have started confirming on our tile!
+			if (otherNonce > _leaderNonce && _peerConfirmedCount == 0 && _aiState != AIState::Incantating) {
 				Logger::info("Behavior: yielding leadership to higher nonce " + std::to_string(otherNonce));
 				_isLeader = false;
 				_leaderNonce = 0;
@@ -1199,6 +1233,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 				auto& tr = g_rallyTrackers[this];
 				tr.confirmedPeers.clear();
 				tr.followedLeaderNonce = otherNonce;
+				tr.lastLeaderBeaconMs = _lastTickMs;
 				tr.lastHereSentMs = 0;
 				_isRallying = false;
 				_isMovingToRally = false;
@@ -1214,17 +1249,21 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 				return; // Locked in active incantation on current tile
 			}
 			if (otherNonce != 0 && tr.followedLeaderNonce != 0 && otherNonce != tr.followedLeaderNonce) {
-				if (_aiState == AIState::Rallying && _broadcastDirection == 0 && direction != 0) {
-					return; // Already assembled on our leader's tile; don't walk off when leader enters Incantating!
+				bool leaderStillFresh = (tr.lastLeaderBeaconMs > 0 && (_lastTickMs - tr.lastLeaderBeaconMs) <= 2000);
+				if (_aiState == AIState::Rallying && _broadcastDirection == 0 && direction != 0 && leaderStillFresh) {
+					return; // Stay on active leader's tile while leader places stones, but release if leader went silent!
 				}
-				if (otherNonce < tr.followedLeaderNonce &&
+				if (otherNonce < tr.followedLeaderNonce && leaderStillFresh &&
 					(_aiState == AIState::MovingToRally || _aiState == AIState::Rallying)) {
-					return; // Stick with the higher-nonce leader to prevent split-brain
+					return;
 				}
 				_hereSent = false;
 				tr.lastHereSentMs = 0;
 			}
-			if (otherNonce != 0) tr.followedLeaderNonce = otherNonce;
+			if (otherNonce != 0) {
+				tr.followedLeaderNonce = otherNonce;
+				tr.lastLeaderBeaconMs = _lastTickMs;
+			}
 		}
 
 		int previousDirection = _broadcastDirection;
@@ -1233,7 +1272,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 			Logger::info("Behavior: ON LEADER'S TILE! (direction 0 from server) -> team " +
 							team + " level " + std::to_string(level));
 			_deferred.clear();
-			_sender.cancelAll();
+			_sender.abandonSpatialCommands();
 			_commandInFlight = false;
 			clearNavPlan();
 			_broadcastDirection = direction;
@@ -1273,8 +1312,8 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 								+ " - team " + team + " level " + std::to_string(level));
 				_stonesReady = false;
 				_deferred.clear();
-				_sender.cancelAll();
-				_commandInFlight = false; 
+				_sender.abandonSpatialCommands();
+				_commandInFlight = false;
 				clearNavPlan();
 				
 				Logger::info("Going to MovingToRally state for team " + team + " at level " + std::to_string(_state.player.level) + " from position x=" + std::to_string(_state.player.x) +
@@ -1379,8 +1418,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (level != _state.player.level) return;
 
 		_deferred.clear();
-
-		_sender.cancelAll();
+		_sender.abandonSpatialCommands();
 		_commandInFlight = false;
 
 		if (_aiState == AIState::MovingToRally || _aiState == AIState::Rallying

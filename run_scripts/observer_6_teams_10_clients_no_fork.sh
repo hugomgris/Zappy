@@ -30,7 +30,7 @@ echo "=== Running Clients (no-fork) ==="
 for team in team1 team2 team3 team4 team5 team6; do
     for i in {1..10}; do
         "$ROOT_DIR/client/client" -h localhost -p 8674 -n "$team" --no-fork 2> "$ROOT_DIR/logs/[CLIENT-${team}-${i}]---[teams=6][clients=10][fork=NO].txt" &
-        sleep 0.2
+        sleep 0.03
     done
 done
 

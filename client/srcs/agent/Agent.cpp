@@ -221,6 +221,12 @@ void Agent::processIncomingMessages(int64_t nowMs) {
 			case MsgType::Response:
 				if (msg.isInProgress() && !_sender.awaitingIncantation()) {
 					_behavior.notifyPassiveIncantation(nowMs);
+					break;
+				}
+				if (msg.isKo() && msg.cmd.empty() && !_sender.awaitingIncantation() &&
+					_behavior.consumePassiveIncantationKo(nowMs)) {
+					Logger::info("Agent: swallowed passive incantation ko");
+					break;
 				}
 				_sender.processResponse(msg);
 				break;
@@ -230,6 +236,7 @@ void Agent::processIncomingMessages(int64_t nowMs) {
 					auto direction = parseInt(msg.status, 1, 7);
 					if (direction) _behavior.onDisplacement(*direction);
 				} else if (msg.status == "level_up") {
+					_behavior.clearPassiveIncantation();
 					_behavior.setPendingLevelUp(true);
 					// Also resolve any pending incantation command on the leader.
 					ServerMessage incDone;
