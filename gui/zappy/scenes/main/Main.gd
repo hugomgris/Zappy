@@ -24,9 +24,11 @@ func _ready() -> void:
 	GameData.world_initialized.connect(_on_world_initialized, CONNECT_ONE_SHOT)
 	
 	ColorManager.ink_shimmer_changed.connect(_on_ink_shimmer_changed)
+	ColorManager.palette_changed.connect(_on_palette_changed)
 	TimeManager.time_value_changed.connect(_on_time_value_changed)
 	
 	_fetch_shader_material()
+	_on_palette_changed(ColorManager.get_palette())
 	_style_start_button_riso_v2()
 
 	if AppState.use_mock:
@@ -220,8 +222,15 @@ func _exit_tree() -> void:
 
 # --- Dev Capture Pipeline (F12) ---
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F12:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F12:
 		_capture_frame()
+	elif event.keycode == KEY_C:
+		if event.shift_pressed:
+			ColorManager.prev_palette()
+		else:
+			ColorManager.next_palette()
 
 func _capture_frame() -> void:
 	await RenderingServer.frame_post_draw
@@ -237,7 +246,8 @@ func _capture_frame() -> void:
 
 	var sz := get_viewport().get_visible_rect().size
 	var ts := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
-	var fname := "zappy_v2_%dx%d_boil%.2f_%s.png" % [int(sz.x), int(sz.y), boil_val, ts]
+	var pal_id: String = str(ColorManager.get_palette().get("id", "default"))
+	var fname := "zappy_v2_%s_%dx%d_boil%.2f_%s.png" % [pal_id, int(sz.x), int(sz.y), boil_val, ts]
 	var full_path := dir_path.path_join(fname)
 	var err := img.save_png(full_path)
 	if err == OK:
@@ -278,3 +288,15 @@ func _style_start_button_riso_v2() -> void:
 	var paper_white := Color(0.0, 0.0, 0.0, 1.0)
 	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color", "font_focus_color"]:
 		start_button.add_theme_color_override(color_name, paper_white)
+
+func _on_palette_changed(palette: Dictionary) -> void:
+	if _shader == null:
+		return
+	_shader.set_shader_parameter("paper", palette["paper"])
+	_shader.set_shader_parameter("ink0_color", palette["ink0"])
+	_shader.set_shader_parameter("ink1_color", palette["ink1"])
+	_shader.set_shader_parameter("ink2_color", palette["ink2"])
+	var op: Vector3 = palette.get("opacities", Vector3(0.88, 0.87, 0.90))
+	_shader.set_shader_parameter("ink0_opacity", op.x)
+	_shader.set_shader_parameter("ink1_opacity", op.y)
+	_shader.set_shader_parameter("ink2_opacity", op.z)
