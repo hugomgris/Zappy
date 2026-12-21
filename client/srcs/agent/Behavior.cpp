@@ -642,6 +642,15 @@ void Behavior::tickLeading(int64_t nowMs) {
 }
 
 void Behavior::tickIncantating() {
+	if (_state.player.food() < FOOD_CRITICAL) {
+		Logger::warn("Behavior: Incantating — food critical, aborting");
+		disbandRally(_isLeader);
+		_stonesPlaced = false;
+		_incantationReady = false;
+		_aiState = AIState::CollectFood;
+		return;
+	}
+
 	if (!_incantationReady) {
 		setVisionStale();
 		_incantationReady = true;
@@ -698,11 +707,26 @@ void Behavior::tickIncantating() {
 			#define TRY_POSE(stone_name) \
 				if (requirements.stones.stone_name > 0 && \
 					tile.countItem(#stone_name) < requirements.stones.stone_name) { \
+					if (_state.player.inventory.stone_name <= 0) { \
+						Logger::warn("Behavior: missing " #stone_name " in inventory during Incantating, aborting"); \
+						disbandRally(_isLeader); \
+						_stonesPlaced = false; \
+						_incantationReady = false; \
+						_aiState = AIState::CollectStones; \
+						return; \
+					} \
 					_commandInFlight = true; \
 					submitCommand("pose " #stone_name, [this](const ServerMessage& msg) { \
 						_commandInFlight = false; \
 						if (msg.isOk()) { \
 							_state.player.inventory.stone_name--; \
+							setInventoryStale(); \
+						} else { \
+							Logger::warn("Behavior: pose " #stone_name " failed (ko), aborting Incantating"); \
+							disbandRally(_isLeader); \
+							_stonesPlaced = false; \
+							_incantationReady = false; \
+							_aiState = AIState::CollectStones; \
 							setInventoryStale(); \
 						} \
 						setVisionStale(); \
@@ -917,6 +941,20 @@ void Behavior::tickRallying(int64_t nowMs) {
 		bool wasLeader = _isLeader;
 		disbandRally(wasLeader);
 		_aiState = AIState::CollectStones;
+		return;
+	}
+
+	if (!_incantationReady && _state.player.food() < foodRallyForLevel(_state.player.level) &&
+		_state.countItemOnCurrentTile("nourriture") > 0) {
+		_commandInFlight = true;
+		submitCommand("prend nourriture", [this](const ServerMessage& msg) {
+			_commandInFlight = false;
+			if (msg.isOk()) {
+				_state.player.inventory.nourriture++;
+				setInventoryStale();
+			}
+			setVisionStale();
+		});
 		return;
 	}
 
