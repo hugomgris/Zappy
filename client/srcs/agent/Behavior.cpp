@@ -16,12 +16,14 @@ struct RallyTracker {
 	int selfId = (std::rand() % 900000) + 100000;
 	int followedLeaderNonce = 0;
 	int64_t lastHereSentMs = 0;
+	int64_t lastRallyVisionMs = 0;
+	int childrenSpawned = 0;
 	std::unordered_set<int> confirmedPeers;
 };
 std::unordered_map<const Behavior*, RallyTracker> g_rallyTrackers;
 
 int64_t rallyTimeoutForLevel(int level) {
-	return (level >= 6) ? 60000 : 35000;
+	return (level >= 6) ? 35000 : 25000;
 }
 }
 
@@ -49,11 +51,11 @@ static int foodRallyForLevel(int level) {
     static const int table[7] = {
         16,
         24,
-        24,
-        32,
-        32,
-        40,
-        40,
+        26,
+        34,
+        36,
+        46,
+        48,
     };
     if (level < 1 || level > 7) return 24;
     return table[level - 1];
@@ -62,15 +64,21 @@ static int foodRallyForLevel(int level) {
 static int foodFollowForLevel(int level) {
     static const int table[7] = {
         10,
-        10,
         12,
         14,
-        14,
-        14,
-        14,
+        20,
+        22,
+        26,
+        28,
     };
     if (level < 1 || level > 7) return 24;
     return table[level - 1];
+}
+
+static int foodSafeForLevel(int level) {
+    if (level >= 6) return 30;
+    if (level >= 4) return 22;
+    return 14;
 }
 
 Behavior::Behavior(Sender& sender, WorldState& state, std::string& teamName) : _sender(sender), _state(state), _teamName(teamName) {
@@ -397,7 +405,7 @@ void Behavior::tickCollectFood() {
 		return;
 	}
 	
-	int foodTarget = (_stonesReady) ? foodRallyForLevel(_state.player.level) : FOOD_SAFE;
+	int foodTarget = (_stonesReady) ? foodRallyForLevel(_state.player.level) : std::max(FOOD_SAFE, foodSafeForLevel(_state.player.level));
 	if (_state.player.inventory.nourriture >= foodTarget) {
 		_stonesReady = false;
 		_aiState = AIState::CollectStones;
@@ -525,7 +533,7 @@ void Behavior::tickCollectStones() {
 		}
 	}
 
-	if (_state.player.food() < FOOD_SAFE && _state.countItemOnCurrentTile("nourriture")) {
+	if (_state.player.food() < foodSafeForLevel(_state.player.level) && _state.countItemOnCurrentTile("nourriture")) {
 		_commandInFlight = true;
 		submitCommand("prend nourriture", [this](const ServerMessage& msg) {
 			_commandInFlight = false;
@@ -636,7 +644,7 @@ void Behavior::tickLeading(int64_t nowMs) {
 		return;
 	}
 
-	if (nowMs - _lastRallyBroadcastMs >= 500) {
+	if (nowMs - _lastRallyBroadcastMs >= 200) {
 		_lastRallyBroadcastMs = nowMs;
 		_rallyBroadcastCount++;
 		_commandInFlight = true;
@@ -932,15 +940,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 		return;
 	}
 
-	if (_incantationReady) {
-		Logger::warn("LEADER going into INCANTATION state");
-		_isRallying = false;
-		_aiState = AIState::Incantating;
-		_incantationReady = false;
-		_stonesPlaced = false;
-		_readyForIncantation = false;
-		return;
-	}
+
 
 	if (_pendingLevelUp) {
 		_pendingLevelUp = false;
@@ -1021,18 +1021,22 @@ void Behavior::tickRallying(int64_t nowMs) {
 		if (!_incantationReady) {
 			_incantationReady = true;
 			_readyForIncantationTime = nowMs;
-			Logger::info("All peers confirmed, waiting 2 seconds...");
+			Logger::info("All peers confirmed, waiting 500ms grace...");
 		}
-		if (nowMs - _readyForIncantationTime >= 1000) {
+		if (nowMs - _readyForIncantationTime >= 500) {
 			Logger::info("Grace period ended, incantating");
 			_aiState = AIState::Incantating;
 			_incantationReady = false;
+			_stonesPlaced = false;
+			_readyForIncantation = false;
 			_isRallying = false;
 			return;
 		}
+	} else {
+		_incantationReady = false;
 	}
 
-	if (nowMs - _lastRallyBroadcastMs >= 500) {
+	if (nowMs - _lastRallyBroadcastMs >= 200) {
 		_lastRallyBroadcastMs = nowMs;
 		_commandInFlight = true;
 
@@ -1045,7 +1049,11 @@ void Behavior::tickRallying(int64_t nowMs) {
 		return;
 	}
 
-	setVisionStale();
+	auto& tr = g_rallyTrackers[this];
+	if (nowMs - tr.lastRallyVisionMs >= 1200) {
+		tr.lastRallyVisionMs = nowMs;
+		setVisionStale();
+	}
 }
 
 void Behavior::tickForking() {
@@ -1113,6 +1121,7 @@ void Behavior::tickWaitingForHatch(int64_t nowMs) {
 		// Slots are team-wide. A positive count permits an attempt; it does not
 		// prove this particular egg hatched, reserve a slot, or confirm login.
 		if (slots > 0 && spawnChildClient()) {
+			g_rallyTrackers[this].childrenSpawned++;
 			_pendingEggCount = std::max(0, _pendingEggCount - 1);
 			_forkInProgress = false;
 			_aiState = AIState::CollectStones;
@@ -1403,9 +1412,9 @@ VisionTile Behavior::getNearestTileWithNeededResource() {
 }
 
 bool Behavior::shouldFork() const {
-	if (_state.player.level < FORK_MIN_LEVEL)			return false;
+	if (_state.player.level < 3)						return false;
 	if (_state.player.level >= 6)						return false;
-	if (_state.player.remainingSlots >= 2)				return false;
+	if (g_rallyTrackers[this].childrenSpawned >= 1)		return false;
 	if (_state.player.food() < FOOD_FORK)				return false;
 	if (!_state.forkEnabled)							return false;
 	if (_pendingEggCount >= MAX_PENDING_EGGS)			return false;
