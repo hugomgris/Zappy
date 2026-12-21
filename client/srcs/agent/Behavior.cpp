@@ -26,7 +26,7 @@ struct RallyTracker {
 std::unordered_map<const Behavior*, RallyTracker> g_rallyTrackers;
 
 int64_t rallyTimeoutForLevel(int level) {
-	return (level >= 6) ? 20000 : 14000;
+	return (level >= 6) ? 40000 : 30000;
 }
 }
 
@@ -1222,8 +1222,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		if (level != _state.player.level) return;
 
 		if (_isLeader) {
-			// Never yield once peers have started confirming on our tile!
-			if (otherNonce > _leaderNonce && _peerConfirmedCount == 0 && _aiState != AIState::Incantating) {
+			if (otherNonce > _leaderNonce && _aiState != AIState::Incantating) {
 				Logger::info("Behavior: yielding leadership to higher nonce " + std::to_string(otherNonce));
 				_isLeader = false;
 				_leaderNonce = 0;
