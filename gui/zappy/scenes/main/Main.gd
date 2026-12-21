@@ -139,6 +139,7 @@ func _do_picking_2d(compositor_pos: Vector2) -> void:
 		if not still_on_hovered:
 			_hovered_cell.on_mouse_exited()
 			_hovered_cell = null
+			_update_hover_halftone_rect()
 		return  # don't try to hover anything new this frame
 
 	# Nothing hovered
@@ -161,6 +162,7 @@ func _do_picking_2d(compositor_pos: Vector2) -> void:
 		_hovered_cell = hit_cell
 		if _hovered_cell:
 			_hovered_cell.on_mouse_entered()
+		_update_hover_halftone_rect()
 
 func _do_picking_3d(viewport_pos: Vector2) -> void:
 	var camera := game_sub_viewport.get_camera_3d()
@@ -202,8 +204,20 @@ func _do_picking_3d(viewport_pos: Vector2) -> void:
 			_hovered_player.unhovered.emit(_hovered_player.get_player_id())
 			_hovered_player = null
 
+func _update_hover_halftone_rect() -> void:
+	if not _shader:
+		return
+	if _hovered_cell != null:
+		_shader.set_shader_parameter("ui_hover_rect_px", _hovered_cell.get_hovered_rect_px())
+	else:
+		_shader.set_shader_parameter("ui_hover_rect_px", Vector4.ZERO)
+
 func _fetch_shader_material() -> void:
 	_shader = post_processing.material
+	if _shader:
+		_shader.set_shader_parameter("ui_frame_pitch_px", 2.25)
+		_shader.set_shader_parameter("ui_hover_pitch_px", 3.6)
+		_shader.set_shader_parameter("ui_hover_rect_px", Vector4.ZERO)
 
 func _on_ink_shimmer_changed(value: float) -> void:
 	_shader.set_shader_parameter("boil_strength", clampf(value, 0.0, 1.0))

@@ -45,6 +45,7 @@ var _leader_cell: Node2D = null
 var _top_text: RichTextLabel = null
 var _level_sprites: Dictionary = {}
 var _leader_name: RichTextLabel = null
+
 var _current_max_level: Sprite2D = null
 
 var _selected_position: Node2D = null
@@ -337,37 +338,63 @@ func _apply_riso_v2() -> void:
 			if inner:
 				inner.material = mat_inner
 
-	# 2. Animated sprites
-	# - Characters & resources: Darkness mode (2) -> white outlines print as paper, dark bodies print in full ink
-	# - Letters & UI icons (white on transparent): Uniform mode (0) at (0,0,0) -> paper-white knockout
-	var mat_art := mat_knockout
-	if fixed_animation in RESOURCE_ANIMS:
-		mat_art = _get_riso_mat(COV_ART_RESOURCE, 2)
-	elif fixed_animation in PLAYER_ANIMS:
-		mat_art = _get_riso_mat(COV_ART_PLAYER, 2)
-	if _animations:
-		for anim in _animations.get_children():
-			if anim is CanvasItem:
-				anim.material = mat_art
+	# 2. Animated sprites (Characters & Resources stay in Darkness mode)
+	if fixed_animation in RESOURCE_ANIMS or fixed_animation in PLAYER_ANIMS:
+		var mat_art := _get_riso_mat(COV_ART_RESOURCE, 2) if fixed_animation in RESOURCE_ANIMS else _get_riso_mat(COV_ART_PLAYER, 2)
+		if _animations:
+			for anim in _animations.get_children():
+				if anim is CanvasItem:
+					anim.material = mat_art
 
-	# 3. Leader badge, console log, and sliders -> crisp paper-white knockouts
-	if _leader_cell:
-		if _current_max_level:
-			_current_max_level.material = mat_knockout
-		if _top_text:
-			_top_text.material = mat_knockout
-		if _leader_name:
-			_leader_name.material = mat_knockout
-
-	var console_log := get_node_or_null("ConsoleLog")
-	if console_log:
-		_apply_riso_to_labels(console_log, mat_knockout)
-
-	if _slider:
-		_slider.material = mat_knockout
+	# 3. Group-3 UI cells (ZAPPY! letters, icons, sliders, Leader, Console)
+	_apply_group3_style()
 
 func _apply_riso_to_labels(node: Node, mat: Material) -> void:
 	if node is RichTextLabel or node is Label:
 		node.material = mat
 	for child in node.get_children():
 		_apply_riso_to_labels(child, mat)
+
+
+func _apply_group3_style() -> void:
+	var mat_white := _get_riso_mat(COV_KNOCKOUT, 0)
+	var mat_dark  := _get_riso_mat(COV_CELL_ODD, 0)
+	var mat_light := _get_riso_mat(COV_CELL_EVEN, 0)
+	var content_mat: Material = mat_light if odd else mat_dark
+
+	var is_character_or_resource := (fixed_animation in RESOURCE_ANIMS) or (fixed_animation in PLAYER_ANIMS)
+	if _animations and not is_character_or_resource:
+		for anim in _animations.get_children():
+			if anim is CanvasItem:
+				anim.material = content_mat
+
+	if _leader_cell and is_number_cell:
+		if not _current_max_level:
+			_current_max_level = _leader_cell.get_node_or_null("level")
+		if _current_max_level:
+			_current_max_level.material = content_mat
+		if _top_text:
+			_top_text.material = content_mat
+		if _leader_name:
+			_leader_name.material = content_mat
+
+	var console_log := get_node_or_null("ConsoleLog")
+	if console_log:
+		_apply_riso_to_labels(console_log, mat_white)
+
+	if _slider:
+		_slider.material = content_mat
+func get_hovered_rect_px() -> Vector4:
+	var layout: Node = _scaled_position if _is_scaled and _scaled_position else _selected_position
+	if layout:
+		var rect_node: Control = layout.get_node_or_null("Outer") as Control
+		if not rect_node or not rect_node.visible:
+			rect_node = layout.get_node_or_null("Inner") as Control
+		if rect_node:
+			var xf: Transform2D = rect_node.get_global_transform_with_canvas()
+			var tl: Vector2 = xf * Vector2.ZERO
+			var br: Vector2 = xf * rect_node.size
+			var min_p := Vector2(minf(tl.x, br.x), minf(tl.y, br.y))
+			var sz := Vector2(absf(br.x - tl.x), absf(br.y - tl.y))
+			return Vector4(min_p.x, min_p.y, sz.x, sz.y)
+	return Vector4.ZERO

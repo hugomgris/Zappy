@@ -45,6 +45,12 @@ uniform float ink_mottle_scale_px : hint_range(2.0, 64.0) = 5.0;
 uniform float boil_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float boil_fps : hint_range(1.0, 12.0) = 4.0;
 
+// Optional 2D UI frame / hovered-cell pitch overrides (0.0 = use ink*_pitch_px everywhere)
+uniform float ui_frame_pitch_px : hint_range(0.0, 12.0) = 0.0;
+uniform vec4 ui_frame_inner_rect_px = vec4(135.0, 135.0, 810.0, 810.0);
+uniform float ui_hover_pitch_px : hint_range(0.0, 12.0) = 3.6;
+uniform vec4 ui_hover_rect_px = vec4(0.0, 0.0, 0.0, 0.0);
+
 float riso_hash(vec2 p) {
 	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
@@ -153,9 +159,27 @@ void fragment() {
 			COLOR = vec4(1.0, 1.0, 1.0, 1.0);
 		}
 	} else {
-		float hit0 = halftone_hit(px + reg0, cov0, ink0_angle_deg, ink0_pitch_px, 1.0 + boil_step * 0.37);
-		float hit1 = halftone_hit(px + reg1, cov1, ink1_angle_deg, ink1_pitch_px, 14.0 + boil_step * 0.53);
-		float hit2 = halftone_hit(px + reg2, cov2, ink2_angle_deg, ink2_pitch_px, 29.0 + boil_step * 0.71);
+		float pitch0 = ink0_pitch_px;
+		float pitch1 = ink1_pitch_px;
+		float pitch2 = ink2_pitch_px;
+		bool in_hover = ui_hover_rect_px.z > 0.5 &&
+			px.x >= ui_hover_rect_px.x && px.x <= (ui_hover_rect_px.x + ui_hover_rect_px.z) &&
+			px.y >= ui_hover_rect_px.y && px.y <= (ui_hover_rect_px.y + ui_hover_rect_px.w);
+		bool in_board = px.x >= ui_frame_inner_rect_px.x && px.x <= (ui_frame_inner_rect_px.x + ui_frame_inner_rect_px.z) &&
+			px.y >= ui_frame_inner_rect_px.y && px.y <= (ui_frame_inner_rect_px.y + ui_frame_inner_rect_px.w);
+		if (in_hover && ui_hover_pitch_px > 0.5) {
+			pitch0 = ui_hover_pitch_px;
+			pitch1 = ui_hover_pitch_px;
+			pitch2 = ui_hover_pitch_px;
+		} else if (!in_board && ui_frame_pitch_px > 0.5) {
+			pitch0 = ui_frame_pitch_px;
+			pitch1 = ui_frame_pitch_px;
+			pitch2 = ui_frame_pitch_px;
+		}
+
+		float hit0 = halftone_hit(px + reg0, cov0, ink0_angle_deg, pitch0, 1.0 + boil_step * 0.37);
+		float hit1 = halftone_hit(px + reg1, cov1, ink1_angle_deg, pitch1, 14.0 + boil_step * 0.53);
+		float hit2 = halftone_hit(px + reg2, cov2, ink2_angle_deg, pitch2, 29.0 + boil_step * 0.71);
 
 		// Random uncorrelated 2D jumps per boil step (no directional scrolling)
 		vec2 jmp_g  = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 1.3)),   riso_hash(vec2(boil_step, 7.9)))   * 97.0 : vec2(0.0);

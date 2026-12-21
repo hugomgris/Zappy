@@ -10,46 +10,55 @@ const PALETTES: Array[Dictionary] = [
 		"id": "classic_zappy",
 		"name": "Classic Zappy",
 		"paper": Color(0.93, 0.91, 0.88),
-		"ink0": Color("#FF48B0"), # Fluorescent Pink
-		"ink1": Color("#0078BF"), # Blue
-		"ink2": Color("#FFB511"), # Sunflower
-		"opacities": Vector3(0.88, 0.87, 0.90),
+		"ink0": Color("#EE2272"), # Fluorescent Berry-Pink
+		"ink1": Color("#00A8B8"), # Aqua-Cerulean
+		"ink2": Color("#FFE600"), # Lemon Yellow
+		"opacities": Vector3(0.90, 0.90, 0.90),
 	},
 	{
-		"id": "zine_primary",
-		"name": "Zine Primary",
-		"paper": Color("#F0ECE1"), # Newsprint
-		"ink0": Color("#F15060"), # Bright Red
-		"ink1": Color("#3255A4"), # Medium Blue
-		"ink2": Color("#FFE800"), # Yellow
-		"opacities": Vector3(0.88, 0.88, 0.90),
+		"id": "acid_cmy",
+		"name": "Acid CMY",
+		"paper": Color("#F4F3EF"), # Bright Rag
+		"ink0": Color("#0092D6"), # Process Cyan
+		"ink1": Color("#E82384"), # Hot Magenta
+		"ink2": Color("#FFE800"), # Acid Yellow
+		"opacities": Vector3(0.90, 0.90, 0.90),
 	},
 	{
-		"id": "botanical_teal",
-		"name": "Botanical Teal",
-		"paper": Color("#F2EFE6"), # Pale Ivory
-		"ink0": Color("#FF6C2F"), # Fluorescent Orange
-		"ink1": Color("#00838A"), # Teal
-		"ink2": Color("#FFB511"), # Sunflower
-		"opacities": Vector3(0.88, 0.88, 0.90),
+		"id": "golden_pop",
+		"name": "Golden Pop",
+		"paper": Color("#F6F1E7"), # Warm Cream
+		"ink0": Color("#EE5C00"), # Tangerine Orange
+		"ink1": Color("#007AF0"), # Electric Cobalt
+		"ink2": Color("#FFA8E8"), # Cotton-Candy Pink
+		"opacities": Vector3(0.90, 0.92, 0.86),
 	},
 	{
-		"id": "forest_press",
-		"name": "Forest Press",
-		"paper": Color("#EAE3D2"), # Natural Buff
-		"ink0": Color("#F65058"), # Scarlet
-		"ink1": Color("#407060"), # Hunter Green
-		"ink2": Color("#FFE800"), # Yellow
-		"opacities": Vector3(0.88, 0.90, 0.90),
+		"id": "cyber_mint",
+		"name": "Cyber Mint",
+		"paper": Color("#F0F4F3"), # Cool White
+		"ink0": Color("#5218CC"), # Ultraviolet
+		"ink1": Color("#F53D1E"), # Neon Coral-Red
+		"ink2": Color("#6EF2CE"), # Electric Mint
+		"opacities": Vector3(0.92, 0.92, 0.88),
 	},
 	{
-		"id": "electric_mint",
-		"name": "Electric Mint",
-		"paper": Color("#EEF0EE"), # Cool White
-		"ink0": Color("#FF48B0"), # Fluorescent Pink
-		"ink1": Color("#3D5588"), # Federal Blue
-		"ink2": Color("#82D8D5"), # Mint
-		"opacities": Vector3(0.88, 0.90, 0.88),
+		"id": "matcha_flame",
+		"name": "Matcha Flame",
+		"paper": Color("#F2EFE4"), # Natural Cream
+		"ink0": Color("#007358"), # Deep Jade-Matcha
+		"ink1": Color("#F23018"), # Flame Red-Orange
+		"ink2": Color("#FFE800"), # Sunny Yellow
+		"opacities": Vector3(0.90, 0.90, 0.90),
+	},
+	{
+		"id": "watermelon_kraft",
+		"name": "Watermelon Kraft",
+		"paper": Color("#E9DFC9"), # Warm Kraft
+		"ink0": Color("#F5256A"), # Hot Magenta
+		"ink1": Color("#00994D"), # Kelly Green
+		"ink2": Color("#FFE600"), # Canary Yellow
+		"opacities": Vector3(0.90, 0.90, 0.90),
 	},
 ]
 

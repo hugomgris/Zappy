@@ -52,6 +52,10 @@ shader_parameter/ink_unevenness_scale_px = 180.0
 shader_parameter/ink_mottle_scale_px = 5.0
 shader_parameter/boil_strength = 0.0
 shader_parameter/boil_fps = 4.0
+shader_parameter/ui_frame_pitch_px = 2.25
+shader_parameter/ui_frame_inner_rect_px = Vector4(135, 135, 810, 810)
+shader_parameter/ui_hover_pitch_px = 3.6
+shader_parameter/ui_hover_rect_px = Vector4(0, 0, 0, 0)
 
 [sub_resource type="AtlasTexture" id="AtlasTexture_p5fgu"]
 atlas = ExtResource("5_qkm1d")
