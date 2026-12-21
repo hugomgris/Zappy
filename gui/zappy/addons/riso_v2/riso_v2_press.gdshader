@@ -1,0 +1,168 @@
+shader_type canvas_item;
+render_mode unshaded;
+
+// 0 = final 2-ink press print
+// 1 = ink0 coverage (greyscale, at ink0 registration)
+// 2 = ink1 coverage (greyscale, at ink1 registration)
+// 3 = no-ink / occupancy mask (unshifted)
+uniform int debug_view = 0;
+
+// Paper & Inks
+uniform vec3 paper : source_color = vec3(0.93, 0.91, 0.88);
+
+uniform vec3 ink0_color : source_color = vec3(1.0, 0.282, 0.690); // Fluorescent Pink
+uniform float ink0_opacity : hint_range(0.0, 1.0) = 0.88;
+uniform float ink0_angle_deg = 15.0;
+uniform float ink0_pitch_px = 5.0;
+uniform vec2 ink0_reg_px = vec2(0.0, 0.0);
+
+uniform vec3 ink1_color : source_color = vec3(0.0, 0.471, 0.749); // Blue
+uniform float ink1_opacity : hint_range(0.0, 1.0) = 0.87;
+uniform float ink1_angle_deg = 45.0;
+uniform float ink1_pitch_px = 5.0;
+uniform vec2 ink1_reg_px = vec2(-1.5, 1.2);
+
+// Screen character
+uniform float dot_softness : hint_range(0.0, 2.0) = 0.65;
+uniform float dot_jitter : hint_range(0.0, 1.0) = 0.18;
+uniform float dot_shape_variation : hint_range(0.0, 1.0) = 0.30;
+
+// Tactile print character (R6)
+uniform float paper_grain_amount : hint_range(0.0, 0.15) = 0.075;
+uniform float paper_grain_scale_px : hint_range(1.0, 8.0) = 2.0;
+uniform float ink_unevenness : hint_range(0.0, 0.35) = 0.16;
+uniform float ink_unevenness_scale_px : hint_range(32.0, 512.0) = 180.0;
+uniform float ink_mottle_scale_px : hint_range(2.0, 64.0) = 5.0;
+
+// Quantized press boil (0.0 = static; maps cleanly to ColorManager shimmer later)
+uniform float boil_strength : hint_range(0.0, 1.0) = 0.0;
+uniform float boil_fps : hint_range(1.0, 12.0) = 4.0;
+
+float riso_hash(vec2 p) {
+	return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = riso_hash(i);
+	float b = riso_hash(i + vec2(1.0, 0.0));
+	float c = riso_hash(i + vec2(0.0, 1.0));
+	float d = riso_hash(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+mat2 riso_rot(float a) {
+	float s = sin(a);
+	float c = cos(a);
+	return mat2(vec2(c, s), vec2(-s, c));
+}
+
+// Border-safe sample: outside [0, 1] UV returns no ink (prevents edge wrapping)
+vec4 sample_buffer(sampler2D tex, vec2 uv) {
+	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+		return vec4(0.0);
+	}
+	return texture(tex, uv);
+}
+
+float halftone_hit(vec2 px, float cov, float angle_deg, float pitch, float seed) {
+	if (cov <= 0.001) {
+		return 0.0;
+	}
+	if (cov >= 0.999) {
+		return 1.0;
+	}
+
+	vec2 sp = riso_rot(radians(angle_deg)) * px / max(pitch, 1.0);
+	vec2 cell = floor(sp);
+	vec2 local = fract(sp) - 0.5;
+
+	vec2 j = vec2(
+		riso_hash(cell + vec2(seed, 1.7)) - 0.5,
+		riso_hash(cell + vec2(7.3, seed)) - 0.5
+	) * dot_jitter;
+
+	float squish = 1.0 + (riso_hash(cell + vec2(3.1, 17.9)) - 0.5) * 2.0 * dot_shape_variation;
+	float rot = riso_hash(cell + vec2(11.3, 5.7)) * 6.28318;
+	vec2 q = riso_rot(rot) * (local - j);
+	q.x *= squish;
+
+	float radius = sqrt(clamp(cov, 0.0, 1.0)) * 0.72;
+	float aa = dot_softness / max(pitch, 1.0) + 0.004;
+	return 1.0 - smoothstep(radius - aa, radius + aa, length(q));
+}
+
+vec3 lay_ink(vec3 sheet, vec3 ink, float hit, float opacity) {
+	vec3 transmittance = mix(vec3(1.0), ink, clamp(opacity, 0.0, 1.0));
+	return sheet * mix(vec3(1.0), transmittance, clamp(hit, 0.0, 1.0));
+}
+
+void fragment() {
+	vec2 texel = TEXTURE_PIXEL_SIZE;
+	vec2 px = UV / texel;
+
+	// Quantized frame step for optional zine boil
+	float boil_step = boil_strength > 0.001 ? floor(TIME * boil_fps) : 0.0;
+	vec2 boil_reg0 = boil_strength > 0.001 ? (vec2(
+		riso_hash(vec2(boil_step, 3.1)) - 0.5,
+		riso_hash(vec2(boil_step, 9.7)) - 0.5
+	) * 1.2 * boil_strength) : vec2(0.0);
+	vec2 boil_reg1 = boil_strength > 0.001 ? (vec2(
+		riso_hash(vec2(boil_step, 17.3)) - 0.5,
+		riso_hash(vec2(boil_step, 29.1)) - 0.5
+	) * 1.2 * boil_strength) : vec2(0.0);
+
+	vec2 reg0 = ink0_reg_px + boil_reg0;
+	vec2 reg1 = ink1_reg_px + boil_reg1;
+
+	vec4 buf0 = sample_buffer(TEXTURE, UV + reg0 * texel);
+	vec4 buf1 = sample_buffer(TEXTURE, UV + reg1 * texel);
+
+	float cov0 = buf0.r;
+	float cov1 = buf1.g;
+
+	if (debug_view == 1) {
+		COLOR = vec4(vec3(cov0), 1.0);
+	} else if (debug_view == 2) {
+		COLOR = vec4(vec3(cov1), 1.0);
+	} else if (debug_view == 3) {
+		vec4 base = sample_buffer(TEXTURE, UV);
+		if (base.a <= 0.01) {
+			COLOR = vec4(0.15, 0.15, 0.15, 1.0);
+		} else if (base.r <= 0.001 && base.g <= 0.001) {
+			COLOR = vec4(0.0, 0.85, 0.9, 1.0);
+		} else {
+			COLOR = vec4(1.0, 1.0, 1.0, 1.0);
+		}
+	} else {
+		float hit0 = halftone_hit(px + reg0, cov0, ink0_angle_deg, ink0_pitch_px, 1.0 + boil_step * 0.37);
+		float hit1 = halftone_hit(px + reg1, cov1, ink1_angle_deg, ink1_pitch_px, 14.0 + boil_step * 0.53);
+
+		// Random uncorrelated 2D jumps per boil step (no directional scrolling)
+		vec2 jmp_g  = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 1.3)),  riso_hash(vec2(boil_step, 7.9)))  * 97.0 : vec2(0.0);
+		vec2 jmp_b0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 13.7)), riso_hash(vec2(boil_step, 23.1))) * 97.0 : vec2(0.0);
+		vec2 jmp_f0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 31.3)), riso_hash(vec2(boil_step, 41.9))) * 97.0 : vec2(0.0);
+		vec2 jmp_b1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 53.1)), riso_hash(vec2(boil_step, 61.7))) * 97.0 : vec2(0.0);
+		vec2 jmp_f1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 71.3)), riso_hash(vec2(boil_step, 83.9))) * 97.0 : vec2(0.0);
+
+		// Subtle uncoated paper fiber grain
+		float grain = value_noise(px / max(paper_grain_scale_px, 1.0) + jmp_g) - 0.5;
+		vec3 sheet = paper + vec3(grain * paper_grain_amount);
+
+		// Dry/matte ink absorption: 30% broad roller drift + 70% fine porous mottle + paper tooth coupling
+		float broad0 = value_noise(px / max(ink_unevenness_scale_px, 1.0) + vec2(4.2, 8.1)  + jmp_b0) - 0.5;
+		float fine0  = value_noise(px / max(ink_mottle_scale_px, 1.0)     + vec2(11.4, 3.7) + jmp_f0) - 0.5;
+		float broad1 = value_noise(px / max(ink_unevenness_scale_px, 1.0) + vec2(19.8, 6.3) + jmp_b1) - 0.5;
+		float fine1  = value_noise(px / max(ink_mottle_scale_px, 1.0)     + vec2(27.6, 2.9) + jmp_f1) - 0.5;
+
+		float tooth = grain * 0.35;
+		float uneven0 = (broad0 * 0.30 + fine0 * 0.70 - tooth) * 2.0 * ink_unevenness;
+		float uneven1 = (broad1 * 0.30 + fine1 * 0.70 - tooth) * 2.0 * ink_unevenness;
+
+		sheet = lay_ink(sheet, ink0_color, hit0, clamp(ink0_opacity + uneven0, 0.0, 1.0));
+		sheet = lay_ink(sheet, ink1_color, hit1, clamp(ink1_opacity + uneven1, 0.0, 1.0));
+		COLOR = vec4(clamp(sheet, vec3(0.0), vec3(1.0)), 1.0);
+	}
+}
