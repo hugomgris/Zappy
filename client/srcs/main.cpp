@@ -2,6 +2,7 @@
 #include "helpers/Logger.hpp"
 #include "helpers/Parser.hpp"
 #include "../incs/Result.hpp"
+#include "../incs/ProcessSeed.hpp"
 
 #include <iostream>
 #include <csignal>
@@ -39,6 +40,8 @@ int main(int argc, char **argv) {
 		Parser::printUsage();
 		return 1;
 	}
+
+	seedProcessRandom(); // see incs/ProcessSeed.hpp: without it every client draws the same numbers
 
 	Logger::setLevel(args.debug ? LogLevel::Debug : LogLevel::Info);
 
