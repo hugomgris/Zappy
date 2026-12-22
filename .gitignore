@@ -54,6 +54,7 @@ log.txt
 # Work Docs
 # ------------------------------
 docs/audit/
+docs/devlog_drafts/
 
 # ------------------------------
 # Runtime logs, binaries, local tooling
