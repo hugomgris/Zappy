@@ -50,6 +50,8 @@ func _place_resource(pos: Vector2i, resource: String, quantity: int) -> void:
 	var scene: Area3D = SCENES[resource].instantiate()
 	_apply_riso_material(scene, _get_resource_material(resource))
 	scene.name = resource
+	scene.set_meta("resource_type", resource)
+	scene.set_meta("grid_pos", pos)
 	tile.occupy_resource_slot(slot, scene)
 	scene.transform_by_quantity(quantity)
 

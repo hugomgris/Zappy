@@ -13,6 +13,7 @@ extends Control
 
 var _hovered_tile: TileController = null
 var _hovered_player: PlayerController = null
+var _hovered_resource: Area3D = null
 var _hovered_cell: FrameCellController = null
 
 var _shader: ShaderMaterial = null
@@ -181,30 +182,37 @@ func _do_picking_3d(viewport_pos: Vector2) -> void:
 	
 	var result := space.intersect_ray(query)
 	
-	if result:
-		var collider = result.get("collider")
-		if collider and collider is TileController:
-			if collider != _hovered_tile:
-				if _hovered_tile:
-					_hovered_tile.unhovered.emit(_hovered_tile.grid_pos)
-				_hovered_tile = collider
-				_hovered_tile.hovered.emit(_hovered_tile.grid_pos)
-		elif collider and collider is PlayerController:
-			if collider != _hovered_player:
-				if _hovered_player:
-					_hovered_player.unhovered.emit(_hovered_player.get_player_id())
-				_hovered_player = collider
-				_hovered_player.hovered.emit(_hovered_player.get_player_id())
-		# TODO: Fix this
-		#elif collider and collider is FrameCellController:
-			#print("FOUND CELL")
-	else:
-		if _hovered_tile:
-			_hovered_tile.unhovered.emit(_hovered_tile.grid_pos)
-			_hovered_tile = null
-		if _hovered_player:
-			_hovered_player.unhovered.emit(_hovered_player.get_player_id())
-			_hovered_player = null
+	var collider = result.get("collider") if result else null
+	var next_tile: TileController = collider if (collider is TileController) else null
+	var next_player: PlayerController = collider if (collider is PlayerController) else null
+	var next_resource: Area3D = collider if (collider is Area3D and collider.has_meta("resource_type")) else null
+
+	var prev_tile := _hovered_tile
+	var prev_player := _hovered_player
+	var prev_resource := _hovered_resource
+
+	# 1. Unhover pass first so hide_all() never clobbers a newly hovered target
+	if next_tile != prev_tile and prev_tile != null:
+		prev_tile.unhovered.emit(prev_tile.grid_pos)
+	if next_player != prev_player and prev_player != null:
+		prev_player.unhovered.emit(prev_player.get_player_id())
+
+	_hovered_tile = next_tile
+	_hovered_player = next_player
+	_hovered_resource = next_resource
+
+	# 2. Hover pass second
+	if next_tile != prev_tile and next_tile != null:
+		next_tile.hovered.emit(next_tile.grid_pos)
+	if next_player != prev_player and next_player != null:
+		next_player.hovered.emit(next_player.get_player_id())
+	if next_resource != prev_resource and next_resource != null:
+		var r_pos: Vector2i = next_resource.get_meta("grid_pos")
+		var r_type: String = str(next_resource.get_meta("resource_type"))
+		TooltipManager.show_resource(r_pos, r_type)
+	elif next_tile == null and next_player == null and next_resource == null:
+		if prev_tile != null or prev_player != null or prev_resource != null:
+			TooltipManager.hide_all()
 
 func _setup_color_drawer() -> void:
 	var hud := get_node_or_null("HUD")

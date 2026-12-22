@@ -11,6 +11,9 @@ func show_tile(pos: Vector2i) -> void:
 func show_player(id: int) -> void:
 	if _instance: _instance.show_player(id)
 
+func show_resource(pos: Vector2i, resource_type: String) -> void:
+	if _instance: _instance.show_resource(pos, resource_type)
+
 func hide_all() -> void:
 	if _instance: _instance.hide_all()
 
