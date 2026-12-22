@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/test_resource_scaling.gd" id="1_restest"]
+
+[node name="TestResourceScaling" type="Node"]
+script = ExtResource("1_restest")
