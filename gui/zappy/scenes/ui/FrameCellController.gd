@@ -3,6 +3,9 @@ class_name FrameCellController
 extends Area2D
 
 signal color_slot_changed(slot_index: int)
+signal tooltips_toggled(enabled: bool)
+signal pause_toggled(paused: bool)
+signal camera_reset_requested()
 
 const CELL_SIZE: int = 135
 
@@ -65,7 +68,7 @@ var _current_time_step: int = 0
 var _pulse_step: int = 0
 var _pulse_timer: float = 0.0
 
-const COLORS_EXTRA_H_LOCAL: float = 120.0 # +240px upward at 2x scale
+const COLORS_EXTRA_H_LOCAL: float = 135.5 # +271px upward at 2x scale (aligns with Cily + Plusy)
 var active_color_slot: int = 0
 var _colors_ui: VBoxContainer = null
 var _colors_pal_label: Label = null
@@ -74,6 +77,12 @@ var _colors_slot_btns: Array[Button] = []
 var _colors_swatch_tray: PanelContainer = null
 var _colors_orig_outer_top: float = -68.0
 var _colors_orig_inner_top: float = -64.5
+
+const TIME_EXTRA_H_LOCAL: float = 203.0 # +406px upward at 2x scale (aligns with Octy + Cily + Plusy)
+var _time_ui: VBoxContainer = null
+var _time_speed_label: Label = null
+var _time_pause_btn: Button = null
+var _time_tooltips_btn: Button = null
 
 func _ready() -> void:
 	GameData.update_leader_status.connect(_on_leader_update)
@@ -104,6 +113,7 @@ func _ready() -> void:
 		pick_animation()
 	set_up_sliders()
 	_setup_colors_drawer_ui()
+	_setup_time_drawer_ui()
 	_apply_riso_v2()
 
 func _process(delta: float) -> void:
@@ -136,7 +146,9 @@ func on_mouse_entered() -> void:
 	_switch_to_scaled_layout()
 	
 	if fixed_animation == "Colors":
-		_expand_colors_drawer(true)
+		_expand_vertical_drawer(true, COLORS_EXTRA_H_LOCAL, _colors_ui)
+	elif fixed_animation == "Time":
+		_expand_vertical_drawer(true, TIME_EXTRA_H_LOCAL, _time_ui)
 	else:
 		_collider.scale = Vector2(2.0, 2.0)
 	
@@ -145,7 +157,9 @@ func on_mouse_entered() -> void:
 	
 func on_mouse_exited() -> void:
 	if fixed_animation == "Colors":
-		_expand_colors_drawer(false)
+		_expand_vertical_drawer(false, COLORS_EXTRA_H_LOCAL, _colors_ui)
+	elif fixed_animation == "Time":
+		_expand_vertical_drawer(false, TIME_EXTRA_H_LOCAL, _time_ui)
 	_remove_scaled_layout()
 	_positions.scale = Vector2(1.0, 1.0)
 	if is_number_cell:
@@ -445,8 +459,8 @@ func _setup_colors_drawer_ui() -> void:
 	_colors_ui = VBoxContainer.new()
 	_colors_ui.visible = false
 	_colors_ui.z_index = 35
-	_colors_ui.position = Vector2(-120.0, -118.0)
-	_colors_ui.size = Vector2(240.0, 238.0)
+	_colors_ui.position = Vector2(-120.0, -145.0)
+	_colors_ui.size = Vector2(240.0, 265.0)
 	_colors_ui.add_theme_constant_override("separation", 6)
 	add_child(_colors_ui)
 
@@ -457,11 +471,12 @@ func _setup_colors_drawer_ui() -> void:
 	boil_lbl.material = mat_ink
 	if font_bold:
 		boil_lbl.add_theme_font_override("font", font_bold)
-	boil_lbl.add_theme_font_size_override("font_size", 13)
+	boil_lbl.add_theme_font_size_override("font_size", 17)
 	_colors_ui.add_child(boil_lbl)
 
 	var boil_spacer := Control.new()
-	boil_spacer.custom_minimum_size = Vector2(0, 10)
+	boil_spacer.custom_minimum_size = Vector2(0, 4)
+	boil_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	boil_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_colors_ui.add_child(boil_spacer)
 
@@ -469,7 +484,7 @@ func _setup_colors_drawer_ui() -> void:
 	var pal_row := HBoxContainer.new()
 	pal_row.add_theme_constant_override("separation", 4)
 	var prev_btn := _make_riso_btn("<", font_bold, mat_direct, false)
-	prev_btn.custom_minimum_size = Vector2(28, 26)
+	prev_btn.custom_minimum_size = Vector2(32, 32)
 	prev_btn.pressed.connect(func(): ColorManager.prev_palette())
 	_colors_pal_label = Label.new()
 	_colors_pal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -478,9 +493,9 @@ func _setup_colors_drawer_ui() -> void:
 	_colors_pal_label.material = mat_ink
 	if font_bold:
 		_colors_pal_label.add_theme_font_override("font", font_bold)
-	_colors_pal_label.add_theme_font_size_override("font_size", 13)
+	_colors_pal_label.add_theme_font_size_override("font_size", 16)
 	var next_btn := _make_riso_btn(">", font_bold, mat_direct, false)
-	next_btn.custom_minimum_size = Vector2(28, 26)
+	next_btn.custom_minimum_size = Vector2(32, 32)
 	next_btn.pressed.connect(func(): ColorManager.next_palette())
 	pal_row.add_child(prev_btn)
 	pal_row.add_child(_colors_pal_label)
@@ -494,7 +509,7 @@ func _setup_colors_drawer_ui() -> void:
 	_colors_auto_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colors_auto_btn.toggled.connect(func(on: bool): ColorManager.set_auto_cycle(on))
 	var reset_btn := _make_riso_btn("RESET", font_bold, mat_direct, false)
-	reset_btn.custom_minimum_size = Vector2(68, 26)
+	reset_btn.custom_minimum_size = Vector2(76, 32)
 	reset_btn.pressed.connect(func(): ColorManager.set_palette_index(ColorManager.current_palette_index))
 	util_row.add_child(_colors_auto_btn)
 	util_row.add_child(reset_btn)
@@ -506,6 +521,7 @@ func _setup_colors_drawer_ui() -> void:
 	var labels := ["INK 0", "INK 1", "INK 2", "PAPER"]
 	for i in range(labels.size()):
 		var b := _make_riso_btn(labels[i], font_bold, mat_direct, true)
+		b.add_theme_font_size_override("font_size", 14)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.button_pressed = (i == active_color_slot)
 		var idx := i
@@ -531,20 +547,20 @@ func _setup_colors_drawer_ui() -> void:
 	_sync_colors_ui(ColorManager.get_palette())
 	_sync_colors_auto_ui(ColorManager.auto_cycle_enabled)
 
-func _make_riso_btn(text: String, font_bold: Font, mat_direct: Material, toggleable: bool) -> Button:
+func _make_riso_btn(text: String, font_bold: Font, mat_direct: Material, toggleable: bool, fg_cov: Vector3 = COV_CELL_ODD, inv_text_cov: Vector3 = COV_KNOCKOUT) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.toggle_mode = toggleable
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 26)
+	b.custom_minimum_size = Vector2(0, 32)
 	b.material = mat_direct
 	if font_bold:
 		b.add_theme_font_override("font", font_bold)
-	b.add_theme_font_size_override("font_size", 11)
+	b.add_theme_font_size_override("font_size", 13)
 
-	var c_dark := Color(COV_CELL_ODD.x, COV_CELL_ODD.y, COV_CELL_ODD.z, 1.0)
+	var c_dark := Color(fg_cov.x, fg_cov.y, fg_cov.z, 1.0)
 	var c_hover := Color(COV_ART_RESOURCE.x, COV_ART_RESOURCE.y, COV_ART_RESOURCE.z, 1.0)
-	var c_paper := Color(0.0, 0.0, 0.0, 1.0)
+	var c_paper := Color(inv_text_cov.x, inv_text_cov.y, inv_text_cov.z, 1.0)
 
 	var sb_norm := StyleBoxFlat.new()
 	sb_norm.bg_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -589,16 +605,16 @@ func _sync_colors_auto_ui(enabled: bool) -> void:
 		_colors_auto_btn.set_pressed_no_signal(enabled)
 		_colors_auto_btn.text = "AUTO: ON" if enabled else "AUTO: OFF"
 
-func _expand_colors_drawer(expanded: bool) -> void:
+func _expand_vertical_drawer(expanded: bool, extra_h_local: float, ui_node: Control) -> void:
 	var scaled_node: Node = _positions.get_node_or_null("scaled")
-	var extra_px := COLORS_EXTRA_H_LOCAL * 2.0
+	var extra_px := extra_h_local * 2.0
 	if scaled_node:
 		var outer: Control = scaled_node.get_node_or_null("Outer") as Control
 		var inner: Control = scaled_node.get_node_or_null("Inner") as Control
 		if outer:
-			outer.offset_top = _colors_orig_outer_top - COLORS_EXTRA_H_LOCAL if expanded else _colors_orig_outer_top
+			outer.offset_top = _colors_orig_outer_top - extra_h_local if expanded else _colors_orig_outer_top
 		if inner:
-			inner.offset_top = _colors_orig_inner_top - COLORS_EXTRA_H_LOCAL if expanded else _colors_orig_inner_top
+			inner.offset_top = _colors_orig_inner_top - extra_h_local if expanded else _colors_orig_inner_top
 
 	if expanded:
 		_animations.position.y = -extra_px - 2.0
@@ -606,16 +622,146 @@ func _expand_colors_drawer(expanded: bool) -> void:
 			_slider.position.y -= (extra_px + 2.0)
 		_collider.scale = Vector2(2.0, 2.0 + extra_px / float(CELL_SIZE))
 		_collider.position.y = -extra_px * 0.5
-		if _colors_ui:
-			_colors_ui.visible = true
+		if ui_node:
+			ui_node.visible = true
 	else:
 		_animations.position.y = 0.0
 		if _slider:
 			_slider.position.y += (extra_px + 2.0)
 		_collider.scale = Vector2(1.0, 1.0)
 		_collider.position.y = 0.0
-		if _colors_ui:
-			_colors_ui.visible = false
+		if ui_node:
+			ui_node.visible = false
+
+func _setup_time_drawer_ui() -> void:
+	if fixed_animation != "Time":
+		return
+	var scaled_node: Node = _positions.get_node_or_null("scaled")
+	if scaled_node:
+		var outer: Control = scaled_node.get_node_or_null("Outer") as Control
+		var inner: Control = scaled_node.get_node_or_null("Inner") as Control
+		if outer:
+			_colors_orig_outer_top = outer.offset_top
+		if inner:
+			_colors_orig_inner_top = inner.offset_top
+
+	var mat_ink := _get_riso_mat(COV_CELL_EVEN, 0)
+	var mat_direct := _get_riso_mat(Vector3(1.0, 1.0, 1.0), 3)
+	var font_bold: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+	var font_med: Font = load("res://assets/fonts/JetBrainsMono-Medium.ttf")
+
+	_time_ui = VBoxContainer.new()
+	_time_ui.visible = false
+	_time_ui.z_index = 35
+	_time_ui.position = Vector2(-120.0, -280.0)
+	_time_ui.size = Vector2(240.0, 404.0)
+	_time_ui.add_theme_constant_override("separation", 6)
+	add_child(_time_ui)
+
+	# Speed label
+	_time_speed_label = Label.new()
+	_time_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_time_speed_label.material = mat_ink
+	if font_bold:
+		_time_speed_label.add_theme_font_override("font", font_bold)
+	_time_speed_label.add_theme_font_size_override("font_size", 17)
+	_time_ui.add_child(_time_speed_label)
+
+	var sp1 := Control.new()
+	sp1.custom_minimum_size = Vector2(0, 10)
+	sp1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_time_ui.add_child(sp1)
+
+	# Quick-action buttons row 1: PAUSE | TOOLTIPS
+	var row1 := HBoxContainer.new()
+	row1.add_theme_constant_override("separation", 6)
+	_time_pause_btn = _make_riso_btn("PAUSE [SPC]", font_bold, mat_direct, true, COV_CELL_EVEN, COV_CELL_ODD)
+	_time_pause_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_time_pause_btn.toggled.connect(func(on: bool): pause_toggled.emit(on))
+	_time_tooltips_btn = _make_riso_btn("TIPS: ON", font_bold, mat_direct, true, COV_CELL_EVEN, COV_CELL_ODD)
+	_time_tooltips_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_time_tooltips_btn.button_pressed = true
+	_time_tooltips_btn.toggled.connect(func(on: bool): tooltips_toggled.emit(on))
+	row1.add_child(_time_pause_btn)
+	row1.add_child(_time_tooltips_btn)
+	_time_ui.add_child(row1)
+
+	# Quick-action row 2: RESET CAMERA
+	var reset_cam_btn := _make_riso_btn("RESET CAMERA [R]", font_bold, mat_direct, false, COV_CELL_EVEN, COV_CELL_ODD)
+	reset_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reset_cam_btn.pressed.connect(func(): camera_reset_requested.emit())
+	_time_ui.add_child(reset_cam_btn)
+
+	var sp2 := Control.new()
+	sp2.custom_minimum_size = Vector2(0, 12)
+	sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_time_ui.add_child(sp2)
+
+	# Controls header
+	var ctrl_hdr := Label.new()
+	ctrl_hdr.text = "── CONTROLS ──"
+	ctrl_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ctrl_hdr.material = mat_ink
+	if font_bold:
+		ctrl_hdr.add_theme_font_override("font", font_bold)
+	ctrl_hdr.add_theme_font_size_override("font_size", 15)
+	_time_ui.add_child(ctrl_hdr)
+
+	# Compact keybind cheat sheet (ExtraBold 13px for Riso halftone clarity)
+	var binds := [
+		["WASD / DRAG", "PAN BOARD"],
+		["Q / E", "ROTATE CAM"],
+		["SCROLL", "ZOOM"],
+		["R", "RESET CAM"],
+		["SPACE", "PAUSE"],
+		["T", "TOOLTIPS"],
+		["C / SH+C", "PALETTE"],
+		["P", "AUTO PAL"],
+		["F12", "CAPTURE"],
+	]
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 4)
+	for pair in binds:
+		var k_lbl := Label.new()
+		k_lbl.text = pair[0]
+		k_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		k_lbl.material = mat_ink
+		if font_bold:
+			k_lbl.add_theme_font_override("font", font_bold)
+		k_lbl.add_theme_font_size_override("font_size", 15)
+		var v_lbl := Label.new()
+		v_lbl.text = pair[1]
+		v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		v_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v_lbl.material = mat_ink
+		if font_bold:
+			v_lbl.add_theme_font_override("font", font_bold)
+		v_lbl.add_theme_font_size_override("font_size", 15)
+		grid.add_child(k_lbl)
+		grid.add_child(v_lbl)
+	_time_ui.add_child(grid)
+
+	TimeManager.time_value_changed.connect(_sync_time_speed_label)
+	_sync_time_speed_label(TimeManager.current_time_unit)
+
+func _sync_time_speed_label(t_val: int) -> void:
+	if _time_speed_label:
+		_time_speed_label.text = "GAME SPEED  t=%d" % t_val
+
+func sync_tooltips_state(enabled: bool) -> void:
+	if _time_tooltips_btn:
+		_time_tooltips_btn.set_pressed_no_signal(enabled)
+		_time_tooltips_btn.text = "TIPS: ON" if enabled else "TIPS: OFF"
+
+func sync_pause_state(paused: bool) -> void:
+	if _time_pause_btn:
+		_time_pause_btn.set_pressed_no_signal(paused)
+		_time_pause_btn.text = "RESUMED" if not paused else "PAUSED"
+		if not paused:
+			_time_pause_btn.text = "PAUSE [SPC]"
+
 
 func get_swatch_tray_rect_px() -> Vector4:
 	if _colors_swatch_tray and _colors_swatch_tray.visible:

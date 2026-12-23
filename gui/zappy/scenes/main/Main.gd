@@ -19,6 +19,8 @@ var _hovered_cell: FrameCellController = null
 var _shader: ShaderMaterial = null
 var _color_drawer: Control = null
 var _tooltips_enabled: bool = true
+var _game_paused: bool = false
+var _time_cell: FrameCellController = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -32,6 +34,7 @@ func _ready() -> void:
 	
 	_fetch_shader_material()
 	_setup_color_drawer()
+	_setup_time_cell()
 	_on_palette_changed(ColorManager.get_palette())
 	_style_start_button_riso_v2()
 
@@ -177,7 +180,37 @@ func set_tooltips_enabled(enabled: bool) -> void:
 	if not _tooltips_enabled:
 		_clear_3d_hover()
 		TooltipManager.hide_all()
+	if _time_cell:
+		_time_cell.sync_tooltips_state(_tooltips_enabled)
 	print("[Tooltips] ", "Enabled" if _tooltips_enabled else "Disabled")
+
+func set_game_paused(paused: bool) -> void:
+	_game_paused = paused
+	var mode := Node.PROCESS_MODE_DISABLED if _game_paused else Node.PROCESS_MODE_INHERIT
+	if AppState.use_mock and MockServer:
+		MockServer.process_mode = mode
+	var rm := get_node_or_null("ResourceManager")
+	if rm:
+		rm.process_mode = mode
+	var pm := get_node_or_null("PlayerManager")
+	if pm:
+		pm.process_mode = mode
+	if _time_cell:
+		_time_cell.sync_pause_state(_game_paused)
+	print("[Game] ", "Paused" if _game_paused else "Resumed")
+
+func _setup_time_cell() -> void:
+	_time_cell = get_node_or_null("PostProcessing/Compositor/FrameRoot/Bottom/Time") as FrameCellController
+	if not _time_cell:
+		return
+	_time_cell.tooltips_toggled.connect(func(on: bool): set_tooltips_enabled(on))
+	_time_cell.pause_toggled.connect(func(on: bool): set_game_paused(on))
+	_time_cell.camera_reset_requested.connect(func():
+		if _camera_rig and _camera_rig.has_method("initialize_for_map"):
+			_camera_rig.initialize_for_map(GameData.map_size)
+	)
+	_time_cell.sync_tooltips_state(_tooltips_enabled)
+	_time_cell.sync_pause_state(_game_paused)
 
 func _clear_3d_hover() -> void:
 	var had_hover := (_hovered_tile != null or _hovered_player != null or _hovered_resource != null)
@@ -319,6 +352,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			ColorManager.next_palette()
 	elif event.keycode == KEY_T:
 		set_tooltips_enabled(not _tooltips_enabled)
+	elif event.keycode == KEY_SPACE:
+		set_game_paused(not _game_paused)
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_P:
+		ColorManager.set_auto_cycle(not ColorManager.auto_cycle_enabled)
 
 func _capture_frame() -> void:
 	await RenderingServer.frame_post_draw
