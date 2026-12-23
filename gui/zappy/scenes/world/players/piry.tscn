@@ -1,0 +1,16 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scenes/world/players/playerController.gd" id="1_ctrl"]
+[ext_resource type="PackedScene" path="res://assets/models/players/basic/Piry_basic.glb" id="2_model"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_player"]
+size = Vector3(0.44, 0.5, 0.44)
+
+[node name="piry" type="Area3D"]
+script = ExtResource("1_ctrl")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+shape = SubResource("BoxShape3D_player")
+
+[node name="Model" parent="." instance=ExtResource("2_model")]

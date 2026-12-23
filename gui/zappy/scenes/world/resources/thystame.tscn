@@ -1,15 +1,15 @@
-[gd_scene format=3 uid="uid://cleyctf00xqfm"]
+[gd_scene load_steps=4 format=3]
 
-[ext_resource type="Script" uid="uid://cauvkvg5cqqdf" path="res://scenes/world/resources/ResourceController.gd" id="1_divdv"]
-[ext_resource type="PackedScene" uid="uid://cmn2itfsokxt1" path="res://scenes/world/resources/test_linemate_model.tscn" id="2_p28s6"]
+[ext_resource type="Script" path="res://scenes/world/resources/ResourceController.gd" id="1_ctrl"]
+[ext_resource type="PackedScene" path="res://assets/models/resources/resource_diamond.glb" id="2_model"]
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_5nfm7"]
-size = Vector3(0.2, 0.2, 0.2)
+[sub_resource type="BoxShape3D" id="BoxShape3D_gem"]
+size = Vector3(0.22, 0.34, 0.22)
 
-[node name="linemate" type="Area3D" unique_id=800927402]
-script = ExtResource("1_divdv")
+[node name="thystame" type="Area3D"]
+script = ExtResource("1_ctrl")
 
-[node name="linemate" parent="." unique_id=118672033 instance=ExtResource("2_p28s6")]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_gem")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1073373460]
-shape = SubResource("BoxShape3D_5nfm7")
+[node name="Model" parent="." instance=ExtResource("2_model")]

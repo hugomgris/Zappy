@@ -1,13 +1,13 @@
 extends Area3D
 
-@export var float_height: float = 0.08
+@export var float_height: float = 0.05
 @export var float_speed: float = 1.2
 @export var animation_fps: float = 12.0
 
 @export var min_scale: float = 1.0
-@export var max_scale: float = 2.0
+@export var max_scale: float = 1.5
 @export var half_saturation_qty: float = 4.0
-@export var max_y_lift: float = 0.10
+@export var max_y_lift: float = 0.08
 @export var scale_lerp_speed: float = 8.0
 
 var _anim_accum: float = 0.0

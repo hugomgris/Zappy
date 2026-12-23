@@ -1,0 +1,73 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" uid="uid://cvo5l8kyr3kvf" path="res://scenes/world/tiles/TileController.gd" id="1_tilectrl"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_tile"]
+size = Vector3(2, 2, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tile"]
+size = Vector3(2, 2, 2)
+
+[node name="Tile" type="Area3D"]
+script = ExtResource("1_tilectrl")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_tile")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_tile")
+
+[node name="ResourceSlots" type="Node3D" parent="."]
+
+[node name="ResourceSlot_TopLeft" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.76, 1.22, -0.76)
+
+[node name="ResourceSlot_TopMiddle" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.22, -0.76)
+
+[node name="ResourceSlot_TopRight" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.76, 1.22, -0.76)
+
+[node name="ResourceSlot_MiddleLeft" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.76, 1.22, 0)
+
+[node name="ResourceSlot_MiddleRight" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.76, 1.22, 0)
+
+[node name="ResourceSlot_BottomLeft" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.76, 1.22, 0.76)
+
+[node name="ResourceSlot_BottomMiddle" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.22, 0.76)
+
+[node name="ResourceSlot_BottomRight" type="Marker3D" parent="ResourceSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.76, 1.22, 0.76)
+
+[node name="PlayerSlots" type="Node3D" parent="."]
+
+[node name="PlayerSlot_TopLeft" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.0, -0.42)
+
+[node name="PlayerSlot_TopCenter" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, -0.42)
+
+[node name="PlayerSlot_TopRight" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 1.0, -0.42)
+
+[node name="PlayerSlot_MiddleLeft" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.0, 0)
+
+[node name="PlayerSlot_MiddleCenter" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+
+[node name="PlayerSlot_MiddleRight" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 1.0, 0)
+
+[node name="PlayerSlot_BottomLeft" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.0, 0.42)
+
+[node name="PlayerSlot_BottomMiddle" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0.42)
+
+[node name="PlayerSlot_BottomRight" type="Marker3D" parent="PlayerSlots"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 1.0, 0.42)
