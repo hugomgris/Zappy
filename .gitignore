@@ -1,4 +1,10 @@
 # ------------------------------
+# Blender
+# ------------------------------
+# Blender portable
+blender_portable/
+
+# ------------------------------
 # Godot
 # ------------------------------
 # Godot 4 editor cache and import database
