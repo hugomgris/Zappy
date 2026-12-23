@@ -18,6 +18,7 @@ var _hovered_cell: FrameCellController = null
 
 var _shader: ShaderMaterial = null
 var _color_drawer: Control = null
+var _tooltips_enabled: bool = true
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -115,8 +116,12 @@ func _input(event: InputEvent) -> void:
 	game_sub_viewport.push_input(local_event)
 
 	if event is InputEventMouseMotion:
-		_do_picking_3d(local_event.position)
 		_do_picking_2d(compositor_pos)
+		var board_rect := Rect2(Vector2.ZERO, Vector2(game_sub_viewport.size))
+		if _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
+			_clear_3d_hover()
+		else:
+			_do_picking_3d(local_event.position)
 		tooltips.update_mouse_position(compositor_pos)
 
 func _do_picking_2d(compositor_pos: Vector2) -> void:
@@ -166,6 +171,26 @@ func _do_picking_2d(compositor_pos: Vector2) -> void:
 		if _hovered_cell:
 			_hovered_cell.on_mouse_entered()
 		_update_hover_halftone_rect()
+
+func set_tooltips_enabled(enabled: bool) -> void:
+	_tooltips_enabled = enabled
+	if not _tooltips_enabled:
+		_clear_3d_hover()
+		TooltipManager.hide_all()
+	print("[Tooltips] ", "Enabled" if _tooltips_enabled else "Disabled")
+
+func _clear_3d_hover() -> void:
+	var had_hover := (_hovered_tile != null or _hovered_player != null or _hovered_resource != null)
+	if _hovered_tile != null:
+		_hovered_tile.unhovered.emit(_hovered_tile.grid_pos)
+		_hovered_tile = null
+	if _hovered_player != null:
+		_hovered_player.unhovered.emit(_hovered_player.get_player_id())
+		_hovered_player = null
+	if _hovered_resource != null:
+		_hovered_resource = null
+	if had_hover:
+		TooltipManager.hide_all()
 
 func _do_picking_3d(viewport_pos: Vector2) -> void:
 	var camera := game_sub_viewport.get_camera_3d()
@@ -292,6 +317,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			ColorManager.prev_palette()
 		else:
 			ColorManager.next_palette()
+	elif event.keycode == KEY_T:
+		set_tooltips_enabled(not _tooltips_enabled)
 
 func _capture_frame() -> void:
 	await RenderingServer.frame_post_draw

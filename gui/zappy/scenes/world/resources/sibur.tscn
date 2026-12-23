@@ -1,24 +1,15 @@
-[gd_scene format=3 uid="uid://cofhoua7s4yav"]
+[gd_scene load_steps=4 format=3]
 
-[ext_resource type="Script" uid="uid://cauvkvg5cqqdf" path="res://scenes/world/resources/ResourceController.gd" id="1_1jxsa"]
+[ext_resource type="Script" path="res://scenes/world/resources/ResourceController.gd" id="1_ctrl"]
+[ext_resource type="PackedScene" path="res://assets/models/resources/resource_diamond.glb" id="2_model"]
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1jxsa"]
-radius = 0.1
-height = 0.5
+[sub_resource type="BoxShape3D" id="BoxShape3D_gem"]
+size = Vector3(0.22, 0.34, 0.22)
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_dme11"]
-radius = 0.1
-height = 0.5
+[node name="sibur" type="Area3D"]
+script = ExtResource("1_ctrl")
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_3apn3"]
-albedo_color = Color(1, 1, 0, 1)
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_gem")
 
-[node name="linemate" type="Area3D" unique_id=800927402]
-script = ExtResource("1_1jxsa")
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1073373460]
-shape = SubResource("CapsuleShape3D_1jxsa")
-
-[node name="placeholder" type="MeshInstance3D" parent="." unique_id=223351846]
-mesh = SubResource("CapsuleMesh_dme11")
-surface_material_override/0 = SubResource("StandardMaterial3D_3apn3")
+[node name="Model" parent="." instance=ExtResource("2_model")]

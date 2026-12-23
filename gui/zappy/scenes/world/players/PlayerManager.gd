@@ -2,30 +2,63 @@ extends Node3D
 
 @onready var world_root: Node3D = %WorldRoot
 
-const SCENES: Dictionary = {
-	"test": preload("res://scenes/world/players/test_player.tscn")
-}
+const FALLBACK_SCENE: PackedScene = preload("res://scenes/world/players/test_player.tscn")
 
-var _players: Dictionary = {}     # int -> Area3D
-var _move_tweens: Dictionary = {} # int -> Tween
-var _rot_tweens: Dictionary = {}  # int -> Tween
+var _players: Dictionary = {}      # int -> Area3D
+var _move_tweens: Dictionary = {}  # int -> Tween
+var _rot_tweens: Dictionary = {}   # int -> Tween
+var _team_slots: Dictionary = {}   # String (team_name) -> int (0..5)
+var _mascot_scenes: Dictionary = {} # String (mascot_id) -> PackedScene
 
 var _riso_3d_shader: Shader = preload("res://addons/riso_v2/riso_v2_3d.gdshader")
 var _team_mats: Dictionary = {} # String -> ShaderMaterial
-const TEAM_COVERAGES: Array[Vector2] = [
-	Vector2(0.0,  1.0),  # Solid Blue
-	Vector2(0.85, 1.0),  # Deep Indigo Overprint
-	Vector2(0.45, 0.90), # Speckled Purple-Blue
-	Vector2(1.0,  0.55), # Vibrant Magenta-Purple
+
+# 6 distinct 3-ink Riso coverages (x = ink0, y = ink1, z = ink2) for up to 6 concurrent teams
+const TEAM_COVERAGES: Array[Vector3] = [
+	Vector3(0.0,  0.95, 0.0),  # 0 (Piry):  Crisp Ink 1 (Aqua / Blue)
+	Vector3(0.12, 0.0,  1.0),  # 1 (Cuby):  Bright Marigold Yellow (high-value pop)
+	Vector3(1.0,  0.0,  0.65), # 2 (Bally): Warm Coral-Red Overprint (Ink 0 + Ink 2)
+	Vector3(0.0,  0.85, 0.95), # 3 (Octy):  Emerald / Teal Overprint (Ink 1 + Ink 2)
+	Vector3(0.22, 0.65, 0.0),  # 4 (Cily):  Light Periwinkle / Sky
+	Vector3(0.80, 0.95, 0.0),  # 5 (Plusy): Deep Indigo Overprint (dark anchor)
 ]
 
 func _ready() -> void:
+	_preload_available_mascots()
 	GameData.world_initialized.connect(_spawn_players)
 	CommandProcessor.player_spawned.connect(_spawn_player)
 	CommandProcessor.player_moved.connect(_on_player_moved)
 	CommandProcessor.player_rotated.connect(_on_player_rotated)
 	CommandProcessor.player_leveled_up.connect(_on_player_leveled_up)
 	CommandProcessor.player_died.connect(_on_player_died)
+
+func _preload_available_mascots() -> void:
+	for mascot in GameConfig.TEAM_MASCOTS:
+		var path := "res://scenes/world/players/%s.tscn" % mascot
+		if ResourceLoader.exists(path):
+			var packed := ResourceLoader.load(path) as PackedScene
+			if packed != null:
+				_mascot_scenes[mascot] = packed
+
+func _get_team_index(team_name: String) -> int:
+	if not _team_slots.has(team_name):
+		# Deterministic slot assignment: use GameData.teams order if available, else arrival order
+		var idx: int = GameData.teams.keys().find(team_name)
+		if idx == -1:
+			idx = _team_slots.size()
+		_team_slots[team_name] = idx % GameConfig.MAX_TEAMS
+	return _team_slots[team_name]
+
+func _get_scene_for_team(team_name: String) -> PackedScene:
+	# Match explicit mascot team name first (e.g., team named "Cuby"), else map by team index 0..5
+	var lower := team_name.to_lower()
+	if _mascot_scenes.has(lower):
+		return _mascot_scenes[lower]
+	var idx := _get_team_index(team_name)
+	var mascot_id: String = GameConfig.TEAM_MASCOTS[idx % GameConfig.TEAM_MASCOTS.size()]
+	if _mascot_scenes.has(mascot_id):
+		return _mascot_scenes[mascot_id]
+	return FALLBACK_SCENE
 
 func _spawn_players() -> void:
 	for id in GameData.players:
@@ -48,8 +81,9 @@ func _spawn_player(id: int) -> void:
 		push_error("PlayerManager: No player slots defined on tile at ", pos)
 		return
 
-	var scene: Area3D = SCENES["test"].instantiate()
-	_apply_riso_material(scene, _get_team_material(str(player_data.team)))
+	var team_str := str(player_data.team)
+	var scene: Area3D = _get_scene_for_team(team_str).instantiate()
+	_apply_riso_material(scene, _get_team_material(team_str))
 	scene.assign_player_id(id)
 	tile.occupy_player_slot(slot, scene)
 	_players[id] = scene
@@ -176,16 +210,18 @@ func _calculate_rotation_radians(orientation: int) -> float:
 
 func _get_team_material(team_name: String) -> ShaderMaterial:
 	if not _team_mats.has(team_name):
-		var idx := _team_mats.size() % TEAM_COVERAGES.size()
-		var cov := TEAM_COVERAGES[idx]
+		var idx := _get_team_index(team_name)
+		var cov: Vector3 = TEAM_COVERAGES[idx % TEAM_COVERAGES.size()]
 		var m := ShaderMaterial.new()
 		m.shader = _riso_3d_shader
 		m.set_shader_parameter("ink0_coverage", cov.x)
 		m.set_shader_parameter("ink1_coverage", cov.y)
+		m.set_shader_parameter("ink2_coverage", cov.z)
 		m.set_shader_parameter("shading_strength", 1.0)
 		m.set_shader_parameter("shadow_density_boost", 0.55)
-		m.set_shader_parameter("highlight_lift", 0.34)
-		m.set_shader_parameter("shadow_overprint", Vector3(0.38, 0.0, 0.0))
+		m.set_shader_parameter("highlight_lift", 0.44)
+		m.set_shader_parameter("shadow_overprint", Vector3(0.28, 0.0, 0.0))
+		m.set_shader_parameter("shade_steps", 3)
 		_team_mats[team_name] = m
 	return _team_mats[team_name]
 
