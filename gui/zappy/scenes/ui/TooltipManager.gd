@@ -82,8 +82,9 @@ func _setup_panel_layout(panel: Panel, panel_size: Vector2) -> Array:
 	var title := Label.new()
 	title.name = "Title"
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title.add_theme_font_override("font", _make_bold_font(0.65))
-	title.add_theme_font_size_override("font_size", 20)
+	var zappy_font: Font = load("res://assets/fonts/ZappyDisplay.ttf")
+	title.add_theme_font_override("font", zappy_font if zappy_font else _make_bold_font(0.65))
+	title.add_theme_font_size_override("font_size", 18)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
