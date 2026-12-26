@@ -12,6 +12,8 @@ const CELL_SIZE: int = 135
 const LEADER_PULSE_SCALES: Array[float] = [1.0, 0.98, 0.96, 0.94, 0.96, 0.98]
 const LEADER_PULSE_SCALES_HOVERED: Array[float] = [1.0, 0.95, 0.90, 0.85, 0.90, 0.95]
 const LEADER_PULSE_FPS: float = 2.0
+const LOGO_ANIMS: Array[String] = ["Z", "A", "P", "P2", "Y", "!"]
+const LOGO_PULSE_SCALES: Array[float] = [1.0, 0.96, 0.92, 0.88, 0.92, 0.96]
 
 const BORDER_WIDTH = 8.0
 
@@ -52,6 +54,9 @@ var _level_sprites: Dictionary = {}
 var _leader_name: RichTextLabel = null
 
 var _current_max_level: Sprite2D = null
+var _leader_level_label: Label = null
+var _logo_letter_label: Label = null
+var _is_logo_cell: bool = false
 
 var _selected_position: Node2D = null
 var _selected_animation: AnimatedSprite2D = null
@@ -111,25 +116,31 @@ func _ready() -> void:
 			_on_leader_update(GameData.leader_team, GameData.leading_level)
 	else:
 		pick_animation()
+		_setup_logo_letter_label()
 	set_up_sliders()
 	_setup_colors_drawer_ui()
 	_setup_time_drawer_ui()
 	_apply_riso_v2()
 
 func _process(delta: float) -> void:
-	if not is_number_cell:
+	if not is_number_cell and not _is_logo_cell:
 		return
-		
+
 	_pulse_timer += delta
 	if _pulse_timer >= 1.0 / LEADER_PULSE_FPS:
 		_pulse_timer -= 1.0 / LEADER_PULSE_FPS
-		_pulse_step = (_pulse_step + 1) % LEADER_PULSE_SCALES.size()
-		if _leader_cell.scale.x > 1.0:
-			var s: float = LEADER_PULSE_SCALES_HOVERED[_pulse_step]
-			_leader_cell.scale = Vector2(1.0 + s, 1.0 + s)
-		else:
-			var s: float = LEADER_PULSE_SCALES[_pulse_step]
-			_leader_cell.scale = Vector2(s, s)
+		if is_number_cell:
+			_pulse_step = (_pulse_step + 1) % LEADER_PULSE_SCALES.size()
+			if _leader_cell.scale.x > 1.0:
+				var s: float = LEADER_PULSE_SCALES_HOVERED[_pulse_step]
+				_leader_cell.scale = Vector2(1.0 + s, 1.0 + s)
+			else:
+				var s: float = LEADER_PULSE_SCALES[_pulse_step]
+				_leader_cell.scale = Vector2(s, s)
+		elif _is_logo_cell and _logo_letter_label:
+			_pulse_step = (_pulse_step + 1) % LOGO_PULSE_SCALES.size()
+			var s: float = LOGO_PULSE_SCALES[_pulse_step]
+			_logo_letter_label.scale = Vector2(s, s)
 	
 func on_mouse_entered() -> void:
 	_positions.scale = Vector2(2.0, 2.0)
@@ -212,8 +223,20 @@ func preload_number_sprites() -> void:
 	if not _current_max_level:
 		push_error("FrameCellController: preload_number_sprite: failed to fetch level number sprite node")
 	
-	_current_max_level.texture = _level_sprites[1]
-	_current_max_level.visible = true
+	_current_max_level.visible = false
+	_leader_level_label = Label.new()
+	_leader_level_label.name = "LevelLabel"
+	_leader_level_label.text = "1"
+	_leader_level_label.position = Vector2(-70.0, -50.0)
+	_leader_level_label.size = Vector2(140.0, 110.0)
+	_leader_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_leader_level_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_leader_level_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var zappy_font: Font = load("res://assets/fonts/ZappyDisplay-Black.ttf")
+	if zappy_font:
+		_leader_level_label.add_theme_font_override("font", zappy_font)
+	_leader_level_label.add_theme_font_size_override("font_size", 94)
+	_leader_cell.add_child(_leader_level_label)
 	_top_text.visible = true
 	_leader_name.visible = true
 	
@@ -342,7 +365,8 @@ func _on_leader_update(new_leader: String, new_level: int) -> void:
 	_leader_name.text = TextHelper.bold(new_leader)
 	_leader_name.text = TextHelper.center(_leader_name.text)
 	_leader_name.text = TextHelper.size(_leader_name.text, 16)
-	_current_max_level.texture = _level_sprites[new_level]
+	if _leader_level_label:
+		_leader_level_label.text = str(new_level)
 
 static func _get_riso_mat(cov: Vector3, mode: int) -> ShaderMaterial:
 	var key := "%s_%d" % [cov, mode]
@@ -400,11 +424,16 @@ func _apply_group3_style() -> void:
 			if anim is CanvasItem:
 				anim.material = content_mat
 
+	if _logo_letter_label:
+		_logo_letter_label.material = content_mat
+
 	if _leader_cell and is_number_cell:
 		if not _current_max_level:
 			_current_max_level = _leader_cell.get_node_or_null("level")
 		if _current_max_level:
 			_current_max_level.material = content_mat
+		if _leader_level_label:
+			_leader_level_label.material = content_mat
 		if _top_text:
 			_top_text.material = content_mat
 		if _leader_name:
@@ -772,3 +801,30 @@ func get_swatch_tray_rect_px() -> Vector4:
 		var sz := Vector2(absf(br.x - tl.x), absf(br.y - tl.y))
 		return Vector4(min_p.x, min_p.y, sz.x, sz.y)
 	return Vector4.ZERO
+
+func _setup_logo_letter_label() -> void:
+	if not (fixed_animation in LOGO_ANIMS):
+		return
+	_is_logo_cell = true
+	if _selected_animation:
+		_selected_animation.visible = false
+
+	var phase_map := {"Z": 0, "A": 5, "P1": 4, "P2": 3, "Y": 2, "!": 1}
+	_pulse_step = int(phase_map.get(name, 0))
+
+	_logo_letter_label = Label.new()
+	_logo_letter_label.name = "LogoLetterLabel"
+	_logo_letter_label.text = "P" if fixed_animation == "P2" else fixed_animation
+	_logo_letter_label.position = Vector2(-90.0, -82.0)
+	_logo_letter_label.size = Vector2(180.0, 180.0)
+	_logo_letter_label.pivot_offset = Vector2(90.0, 90.0)
+	_logo_letter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_logo_letter_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_logo_letter_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var zappy_font: Font = load("res://assets/fonts/ZappyDisplay-Black.ttf")
+	if zappy_font:
+		_logo_letter_label.add_theme_font_override("font", zappy_font)
+	_logo_letter_label.add_theme_font_size_override("font_size", 138)
+	var s: float = LOGO_PULSE_SCALES[_pulse_step]
+	_logo_letter_label.scale = Vector2(s, s)
+	_animations.add_child(_logo_letter_label)

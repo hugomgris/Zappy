@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://chaqbpj8uvkfr"
-path="res://.godot/imported/ZappyDisplay.ttf-3991fa5d86f086f40eaf2f617e232ffc.fontdata"
+uid="uid://cw42oqw7rg8wk"
+path="res://.godot/imported/ZappyDisplay-Black.ttf-8f70fc8e21afdc665a0268e89b3f1a29.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/ZappyDisplay.ttf"
-dest_files=["res://.godot/imported/ZappyDisplay.ttf-3991fa5d86f086f40eaf2f617e232ffc.fontdata"]
+source_file="res://assets/fonts/ZappyDisplay-Black.ttf"
+dest_files=["res://.godot/imported/ZappyDisplay-Black.ttf-8f70fc8e21afdc665a0268e89b3f1a29.fontdata"]
 
 [params]
 

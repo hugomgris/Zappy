@@ -411,7 +411,7 @@ func _style_start_button_riso_v2() -> void:
 	start_button.add_theme_stylebox_override("hover", style_hover)
 	start_button.add_theme_stylebox_override("pressed", style_hover)
 
-	var zappy_font: Font = load("res://assets/fonts/ZappyDisplay.ttf")
+	var zappy_font: Font = load("res://assets/fonts/ZappyDisplay-Regular.ttf")
 	if zappy_font:
 		start_button.add_theme_font_override("font", zappy_font)
 
