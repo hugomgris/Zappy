@@ -1,6 +1,8 @@
 # Axonometric camera manager (set up + controller)
 extends Node3D
 
+signal follow_interrupted()
+
 @onready var _pitch: Node3D = %Pitch
 @onready var _zoom_arm: Node3D = %ZoomArm
 @onready var _camera: Camera3D = %Camera
@@ -8,7 +10,8 @@ extends Node3D
 @export var move_speed: float = 0.85          # fraction of camera.size per second
 @export var fast_pan_multiplier: float = 2.0  # Shift+WASD speed boost
 @export var zoom_factor: float = 0.85         # multiplicative step per wheel notch
-@export var min_zoom_size: float = 3.0        # close-up inspection floor
+@export var min_zoom_size: float = 3.0
+@export var follow_zoom_size: float = 6.0        # close-up inspection floor
 @export var lerp_speed: float = 10.0
 @export var yaw_lerp_speed: float = 5.0       # preserves 12-fps stepped rotation frames
 @export var pitch_angle_deg: float = 60.0
@@ -27,6 +30,7 @@ var _size_target: float = 10.0
 var _yaw_target: float = 0.0
 var _bounds: Rect2 = Rect2()
 var _initialized: bool = false
+var _follow_active: bool = false
 
 var _grid_center: Vector3 = Vector3.ZERO
 
@@ -128,12 +132,18 @@ func _get_pan_input_vector() -> Vector2:
 func pan_by_input(dir: Vector2, delta: float, fast: bool = false) -> void:
 	if dir == Vector2.ZERO or delta <= 0.0:
 		return
+	if _follow_active:
+		_follow_active = false
+		follow_interrupted.emit()
 	var world_dir := Vector3(dir.x, 0.0, dir.y).rotated(Vector3.UP, rotation.y)
 	var mult: float = fast_pan_multiplier if fast else 1.0
 	var speed: float = _camera.size * move_speed * mult
 	_pos_target = _clamp_to_bounds(_pos_target + world_dir * speed * delta)
 
 func drag_pan(relative_px: Vector2) -> void:
+	if _follow_active:
+		_follow_active = false
+		follow_interrupted.emit()
 	var vp := get_viewport()
 	var vp_h: float = float(vp.get_visible_rect().size.y) if vp else 810.0
 	vp_h = max(vp_h, 1.0)
@@ -157,11 +167,12 @@ func zoom_at_screen_pos(screen_pos: Vector2, zoom_in: bool) -> void:
 		return
 
 	var ratio: float = new_size / old_size
-	var hit := _screen_to_ground(screen_pos)
-	if hit.is_finite():
-		var shift := (hit - _pos_target) * (1.0 - ratio)
-		shift.y = 0.0
-		_pos_target = _clamp_to_bounds(_pos_target + shift)
+	if not _follow_active:
+		var hit := _screen_to_ground(screen_pos)
+		if hit.is_finite():
+			var shift := (hit - _pos_target) * (1.0 - ratio)
+			shift.y = 0.0
+			_pos_target = _clamp_to_bounds(_pos_target + shift)
 
 	_size_target = new_size
 
@@ -169,6 +180,9 @@ func rotate_step(step_dir: int) -> void:
 	_yaw_target += float(signi(step_dir)) * PI * 0.5
 
 func reset_view() -> void:
+	if _follow_active:
+		_follow_active = false
+		follow_interrupted.emit()
 	_pos_target = _clamp_to_bounds(_grid_center)
 	_size_target = _initial_camera_size
 	_pitch_target = -pitch_angle_deg
@@ -204,3 +218,8 @@ func _screen_to_ground(screen_pos: Vector2) -> Vector3:
 		return Vector3(INF, INF, INF)
 	var t := -ray_origin.y / ray_dir.y
 	return ray_origin + ray_dir * t
+
+func set_follow_active(active: bool, snap_zoom: bool = true) -> void:
+	_follow_active = active
+	if active and snap_zoom:
+		_size_target = clampf(follow_zoom_size, min_zoom_size, _initial_camera_size)

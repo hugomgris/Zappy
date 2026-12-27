@@ -280,3 +280,23 @@ func set_highlight(target_mascot: String, active: bool) -> void:
 			m.set_shader_parameter("shading_strength", 0.25)
 			m.set_shader_parameter("shadow_density_boost", 0.10)
 			m.set_shader_parameter("highlight_lift", 0.20)
+
+func get_player_scene(id: int) -> Node3D:
+	var s = _players.get(id)
+	return s if (s != null and is_instance_valid(s)) else null
+
+func get_leader_player_id(team_name: String = "") -> int:
+	var best_id := -1
+	var best_lvl := -1
+	for id in GameData.players.keys():
+		var pid := int(id)
+		if not _players.has(pid) or not is_instance_valid(_players[pid]):
+			continue
+		var p: GameData.PlayerData = GameData.players[id]
+		if not team_name.is_empty() and str(p.team) != team_name:
+			continue
+		var lvl := int(p.level)
+		if lvl > best_lvl or (lvl == best_lvl and (best_id == -1 or pid < best_id)):
+			best_lvl = lvl
+			best_id = pid
+	return best_id
