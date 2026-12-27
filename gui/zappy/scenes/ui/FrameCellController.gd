@@ -806,6 +806,7 @@ func _setup_time_drawer_ui() -> void:
 		["SCROLL", "ZOOM"],
 		["R", "RESET CAM"],
 		["F / SH+F", "FOLLOW"],
+		["O", "ORNAMENTS"],
 		["SPACE", "PAUSE"],
 		["T", "TOOLTIPS"],
 		["C / SH+C", "PALETTE"],
