@@ -18,6 +18,8 @@ var _hovered_cell: FrameCellController = null
 
 var _shader: ShaderMaterial = null
 var _color_drawer: Control = null
+var _ornament_layer: Node3D = null
+var _ornaments_enabled: bool = true
 var _tooltips_enabled: bool = true
 var _game_paused: bool = false
 var _time_cell: FrameCellController = null
@@ -37,6 +39,7 @@ func _ready() -> void:
 	
 	_fetch_shader_material()
 	_setup_color_drawer()
+	_setup_ornament_layer()
 	_setup_time_cell()
 	if _camera_rig and _camera_rig.has_signal("follow_interrupted"):
 		_camera_rig.follow_interrupted.connect(func(): set_follow_mode(""))
@@ -89,6 +92,8 @@ func _on_game_over(winner: String) -> void:
 
 func _on_world_initialized() -> void:
 	_camera_rig.initialize_for_map(GameData.map_size)
+	if _ornament_layer and _ornament_layer.has_method("build_for_map"):
+		_ornament_layer.build_for_map(GameData.map_size)
 	if not AppState.use_mock:
 		# The GUI does NOT launch any process (security tools flag a game binary that spawns a
 		# shell/wsl, and the old code only worked on one machine). The server starts paused:
@@ -355,6 +360,9 @@ func _sync_cross_highlight() -> void:
 			rm.set_highlight("", false)
 		if wm and wm.has_method("set_board_dimmed"):
 			wm.set_board_dimmed(false)
+	if _ornament_layer and _ornament_layer.has_method("set_dimmed"):
+		var hl := _hovered_cell != null and (_hovered_cell.is_resource_cell() or _hovered_cell.is_player_cell())
+		_ornament_layer.set_dimmed(hl)
 	_update_board_halftone_pitch()
 
 func _fetch_shader_material() -> void:
@@ -403,6 +411,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		ColorManager.set_auto_cycle(not ColorManager.auto_cycle_enabled)
 	elif event.keycode == KEY_F:
 		_cycle_follow_mode(-1 if event.shift_pressed else 1)
+	elif event.keycode == KEY_O:
+		set_ornaments_enabled(not _ornaments_enabled)
 
 func _capture_frame() -> void:
 	await RenderingServer.frame_post_draw
@@ -477,9 +487,10 @@ func _on_palette_changed(palette: Dictionary) -> void:
 	_shader.set_shader_parameter("ink1_opacity", op.y)
 	_shader.set_shader_parameter("ink2_opacity", op.z)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_camera_follow()
 	_update_board_halftone_pitch()
+
 
 func _update_board_halftone_pitch() -> void:
 	if not _shader:
@@ -553,3 +564,21 @@ func _update_camera_follow() -> void:
 	var scene: Node3D = pm.get_player_scene(pid)
 	if scene:
 		_camera_rig.focus_on(scene.global_position)
+
+func _setup_ornament_layer() -> void:
+	if not game_sub_viewport:
+		return
+	var script_res := load("res://scenes/main/OrnamentManager.gd")
+	if not script_res:
+		return
+	_ornament_layer = Node3D.new()
+	_ornament_layer.name = "OrnamentManager"
+	_ornament_layer.set_script(script_res)
+	game_sub_viewport.add_child(_ornament_layer)
+	_ornament_layer.visible = _ornaments_enabled
+
+func set_ornaments_enabled(enabled: bool) -> void:
+	_ornaments_enabled = enabled
+	if _ornament_layer:
+		_ornament_layer.visible = _ornaments_enabled
+	print("[Ornaments] ", "Enabled" if _ornaments_enabled else "Disabled")
