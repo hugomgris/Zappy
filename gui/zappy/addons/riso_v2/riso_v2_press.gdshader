@@ -44,6 +44,7 @@ uniform float ink_mottle_scale_px : hint_range(2.0, 64.0) = 5.0;
 // Quantized press boil (0.0 = static; maps cleanly to ColorManager shimmer)
 uniform float boil_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float boil_fps : hint_range(1.0, 12.0) = 4.0;
+uniform float misreg_scale : hint_range(0.0, 4.0) = 1.0;
 
 // Optional 2D UI frame / hovered-cell pitch overrides (0.0 = use ink*_pitch_px everywhere)
 uniform float ui_frame_pitch_px : hint_range(0.0, 12.0) = 0.0;
@@ -117,23 +118,28 @@ void fragment() {
 	vec2 px = UV / texel;
 
 	// Quantized frame step for optional zine boil
+	// Keep ink0 anchored as the sharp key plate and dampen registration jitter on UI text
+	bool in_hover = ui_hover_rect_px.z > 0.5 &&
+		px.x >= ui_hover_rect_px.x && px.x <= (ui_hover_rect_px.x + ui_hover_rect_px.z) &&
+		px.y >= ui_hover_rect_px.y && px.y <= (ui_hover_rect_px.y + ui_hover_rect_px.w);
+	bool in_board = px.x >= ui_frame_inner_rect_px.x && px.x <= (ui_frame_inner_rect_px.x + ui_frame_inner_rect_px.z) &&
+		px.y >= ui_frame_inner_rect_px.y && px.y <= (ui_frame_inner_rect_px.y + ui_frame_inner_rect_px.w);
+	float reg_boil_amp = (in_board && !in_hover ? 0.55 : 0.18) * boil_strength;
+
 	float boil_step = boil_strength > 0.001 ? floor(TIME * boil_fps) : 0.0;
-	vec2 boil_reg0 = boil_strength > 0.001 ? (vec2(
-		riso_hash(vec2(boil_step, 3.1)) - 0.5,
-		riso_hash(vec2(boil_step, 9.7)) - 0.5
-	) * 1.2 * boil_strength) : vec2(0.0);
+	vec2 boil_reg0 = vec2(0.0);
 	vec2 boil_reg1 = boil_strength > 0.001 ? (vec2(
 		riso_hash(vec2(boil_step, 17.3)) - 0.5,
 		riso_hash(vec2(boil_step, 29.1)) - 0.5
-	) * 1.2 * boil_strength) : vec2(0.0);
+	) * reg_boil_amp) : vec2(0.0);
 	vec2 boil_reg2 = boil_strength > 0.001 ? (vec2(
 		riso_hash(vec2(boil_step, 43.7)) - 0.5,
 		riso_hash(vec2(boil_step, 59.3)) - 0.5
-	) * 1.2 * boil_strength) : vec2(0.0);
+	) * reg_boil_amp) : vec2(0.0);
 
-	vec2 reg0 = ink0_reg_px + boil_reg0;
-	vec2 reg1 = ink1_reg_px + boil_reg1;
-	vec2 reg2 = ink2_reg_px + boil_reg2;
+	vec2 reg0 = ink0_reg_px * misreg_scale + boil_reg0;
+	vec2 reg1 = ink1_reg_px * misreg_scale + boil_reg1;
+	vec2 reg2 = ink2_reg_px * misreg_scale + boil_reg2;
 
 	vec4 buf0 = sample_buffer(TEXTURE, UV + reg0 * texel);
 	vec4 buf1 = sample_buffer(TEXTURE, UV + reg1 * texel);
@@ -162,11 +168,6 @@ void fragment() {
 		float pitch0 = ink0_pitch_px;
 		float pitch1 = ink1_pitch_px;
 		float pitch2 = ink2_pitch_px;
-		bool in_hover = ui_hover_rect_px.z > 0.5 &&
-			px.x >= ui_hover_rect_px.x && px.x <= (ui_hover_rect_px.x + ui_hover_rect_px.z) &&
-			px.y >= ui_hover_rect_px.y && px.y <= (ui_hover_rect_px.y + ui_hover_rect_px.w);
-		bool in_board = px.x >= ui_frame_inner_rect_px.x && px.x <= (ui_frame_inner_rect_px.x + ui_frame_inner_rect_px.z) &&
-			px.y >= ui_frame_inner_rect_px.y && px.y <= (ui_frame_inner_rect_px.y + ui_frame_inner_rect_px.w);
 		if (in_hover && ui_hover_pitch_px > 0.5) {
 			pitch0 = ui_hover_pitch_px;
 			pitch1 = ui_hover_pitch_px;
@@ -182,7 +183,7 @@ void fragment() {
 		float hit2 = halftone_hit(px + reg2, cov2, ink2_angle_deg, pitch2, 29.0 + boil_step * 0.71);
 
 		// Random uncorrelated 2D jumps per boil step (no directional scrolling)
-		vec2 jmp_g  = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 1.3)),   riso_hash(vec2(boil_step, 7.9)))   * 97.0 : vec2(0.0);
+		vec2 jmp_g  = vec2(0.0); // Keep paper fiber steady so text and edges stay in focus
 		vec2 jmp_b0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 13.7)),  riso_hash(vec2(boil_step, 23.1)))  * 97.0 : vec2(0.0);
 		vec2 jmp_f0 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 31.3)),  riso_hash(vec2(boil_step, 41.9)))  * 97.0 : vec2(0.0);
 		vec2 jmp_b1 = boil_strength > 0.001 ? vec2(riso_hash(vec2(boil_step, 53.1)),  riso_hash(vec2(boil_step, 61.7)))  * 97.0 : vec2(0.0);

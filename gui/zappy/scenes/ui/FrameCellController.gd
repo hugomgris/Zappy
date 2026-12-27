@@ -78,6 +78,7 @@ var active_color_slot: int = 0
 var _colors_ui: VBoxContainer = null
 var _colors_pal_label: Label = null
 var _colors_auto_btn: Button = null
+var _colors_misreg_btn: Button = null
 var _colors_slot_btns: Array[Button] = []
 var _colors_swatch_tray: PanelContainer = null
 var _colors_orig_outer_top: float = -68.0
@@ -531,16 +532,26 @@ func _setup_colors_drawer_ui() -> void:
 	pal_row.add_child(next_btn)
 	_colors_ui.add_child(pal_row)
 
-	# Auto-cycle + Reset row
+	# Auto-cycle + Misreg + Reset row
 	var util_row := HBoxContainer.new()
-	util_row.add_theme_constant_override("separation", 6)
+	util_row.add_theme_constant_override("separation", 4)
 	_colors_auto_btn = _make_riso_btn("AUTO: OFF", font_bold, mat_direct, true)
+	_colors_auto_btn.add_theme_font_size_override("font_size", 12)
 	_colors_auto_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colors_auto_btn.toggled.connect(func(on: bool): ColorManager.set_auto_cycle(on))
+	_colors_misreg_btn = _make_riso_btn("REG: 1X", font_bold, mat_direct, false)
+	_colors_misreg_btn.add_theme_font_size_override("font_size", 12)
+	_colors_misreg_btn.custom_minimum_size = Vector2(74, 32)
+	_colors_misreg_btn.pressed.connect(func(): ColorManager.cycle_misreg())
 	var reset_btn := _make_riso_btn("RESET", font_bold, mat_direct, false)
-	reset_btn.custom_minimum_size = Vector2(76, 32)
-	reset_btn.pressed.connect(func(): ColorManager.set_palette_index(ColorManager.current_palette_index))
+	reset_btn.add_theme_font_size_override("font_size", 12)
+	reset_btn.custom_minimum_size = Vector2(60, 32)
+	reset_btn.pressed.connect(func():
+		ColorManager.set_palette_index(ColorManager.current_palette_index)
+		ColorManager.set_misreg_step(1)
+	)
 	util_row.add_child(_colors_auto_btn)
+	util_row.add_child(_colors_misreg_btn)
 	util_row.add_child(reset_btn)
 	_colors_ui.add_child(util_row)
 
@@ -573,8 +584,10 @@ func _setup_colors_drawer_ui() -> void:
 
 	ColorManager.palette_changed.connect(_sync_colors_ui)
 	ColorManager.auto_cycle_changed.connect(_sync_colors_auto_ui)
+	ColorManager.misreg_scale_changed.connect(_sync_colors_misreg_ui)
 	_sync_colors_ui(ColorManager.get_palette())
 	_sync_colors_auto_ui(ColorManager.auto_cycle_enabled)
+	_sync_colors_misreg_ui(ColorManager.get_misreg_scale())
 
 func _make_riso_btn(text: String, font_bold: Font, mat_direct: Material, toggleable: bool, fg_cov: Vector3 = COV_CELL_ODD, inv_text_cov: Vector3 = COV_KNOCKOUT) -> Button:
 	var b := Button.new()
@@ -633,6 +646,10 @@ func _sync_colors_auto_ui(enabled: bool) -> void:
 	if _colors_auto_btn:
 		_colors_auto_btn.set_pressed_no_signal(enabled)
 		_colors_auto_btn.text = "AUTO: ON" if enabled else "AUTO: OFF"
+
+func _sync_colors_misreg_ui(val: float) -> void:
+	if _colors_misreg_btn:
+		_colors_misreg_btn.text = "REG: %dX" % int(round(val))
 
 func _expand_vertical_drawer(expanded: bool, extra_h_local: float, ui_node: Control) -> void:
 	var scaled_node: Node = _positions.get_node_or_null("scaled")

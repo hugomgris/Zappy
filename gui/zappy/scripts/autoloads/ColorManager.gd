@@ -5,6 +5,7 @@ const SNAP_STEPS := 10
 signal ink_shimmer_changed(value: float)
 signal palette_changed(palette: Dictionary)
 signal auto_cycle_changed(enabled: bool)
+signal misreg_scale_changed(value: float)
 
 const PALETTES: Array[Dictionary] = [
 	{
@@ -67,6 +68,18 @@ var current_palette_index: int = 0
 var current_palette: Dictionary = PALETTES[0].duplicate()
 var is_custom_palette: bool = false
 var auto_cycle_enabled: bool = false
+const MISREG_STEPS: Array[float] = [0.0, 1.0, 2.0, 3.0]
+var misreg_step_index: int = 1
+
+func get_misreg_scale() -> float:
+	return MISREG_STEPS[misreg_step_index]
+
+func set_misreg_step(idx: int) -> void:
+	misreg_step_index = posmod(idx, MISREG_STEPS.size())
+	misreg_scale_changed.emit(get_misreg_scale())
+
+func cycle_misreg() -> void:
+	set_misreg_step(misreg_step_index + 1)
 
 func set_auto_cycle(enabled: bool) -> void:
 	if auto_cycle_enabled == enabled:

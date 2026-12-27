@@ -30,12 +30,14 @@ func _ready() -> void:
 	
 	ColorManager.ink_shimmer_changed.connect(_on_ink_shimmer_changed)
 	ColorManager.palette_changed.connect(_on_palette_changed)
+	ColorManager.misreg_scale_changed.connect(_on_misreg_scale_changed)
 	TimeManager.time_value_changed.connect(_on_time_value_changed)
 	
 	_fetch_shader_material()
 	_setup_color_drawer()
 	_setup_time_cell()
 	_on_palette_changed(ColorManager.get_palette())
+	_on_misreg_scale_changed(ColorManager.get_misreg_scale())
 	_style_start_button_riso_v2()
 
 	if AppState.use_mock:
@@ -326,6 +328,10 @@ func _fetch_shader_material() -> void:
 
 func _on_ink_shimmer_changed(value: float) -> void:
 	_shader.set_shader_parameter("boil_strength", clampf(value, 0.0, 1.0))
+
+func _on_misreg_scale_changed(value: float) -> void:
+	if _shader:
+		_shader.set_shader_parameter("misreg_scale", value)
 	
 func _on_time_value_changed(value: int) -> void:
 	if AppState.use_mock:
