@@ -230,3 +230,53 @@ func _apply_riso_material(node: Node, mat: Material) -> void:
 		node.material_override = mat
 	for child in node.get_children():
 		_apply_riso_material(child, mat)
+
+func get_team_name_for_mascot(mascot_name: String) -> String:
+	var lower := mascot_name.to_lower()
+	for t_name in GameData.teams.keys():
+		if str(t_name).to_lower() == lower:
+			return str(t_name)
+	var slot := GameConfig.TEAM_MASCOTS.find(lower)
+	if slot == -1:
+		return ""
+	for t_name in GameData.teams.keys():
+		if _get_team_index(str(t_name)) == slot:
+			return str(t_name)
+	return ""
+
+func _restore_team_mat(team_name: String) -> void:
+	if not _team_mats.has(team_name):
+		return
+	var m: ShaderMaterial = _team_mats[team_name]
+	var idx := _get_team_index(team_name)
+	var cov: Vector3 = TEAM_COVERAGES[idx % TEAM_COVERAGES.size()]
+	m.set_shader_parameter("ink0_coverage", cov.x)
+	m.set_shader_parameter("ink1_coverage", cov.y)
+	m.set_shader_parameter("ink2_coverage", cov.z)
+	m.set_shader_parameter("shading_strength", 1.0)
+	m.set_shader_parameter("shadow_density_boost", 0.55)
+	m.set_shader_parameter("highlight_lift", 0.44)
+
+func set_highlight(target_mascot: String, active: bool) -> void:
+	if not active:
+		for t_name in _team_mats.keys():
+			_restore_team_mat(t_name)
+		return
+	var target_team := get_team_name_for_mascot(target_mascot) if not target_mascot.is_empty() else ""
+	for t_name in _team_mats.keys():
+		var m: ShaderMaterial = _team_mats[t_name]
+		var is_match := (not target_team.is_empty() and str(t_name) == target_team)
+		if is_match:
+			m.set_shader_parameter("ink0_coverage", 1.0)
+			m.set_shader_parameter("ink1_coverage", 1.0)
+			m.set_shader_parameter("ink2_coverage", 1.0)
+			m.set_shader_parameter("shading_strength", 0.25)
+			m.set_shader_parameter("shadow_density_boost", 0.20)
+			m.set_shader_parameter("highlight_lift", 0.0)
+		else:
+			m.set_shader_parameter("ink0_coverage", 0.10)
+			m.set_shader_parameter("ink1_coverage", 0.10)
+			m.set_shader_parameter("ink2_coverage", 0.0)
+			m.set_shader_parameter("shading_strength", 0.25)
+			m.set_shader_parameter("shadow_density_boost", 0.10)
+			m.set_shader_parameter("highlight_lift", 0.20)

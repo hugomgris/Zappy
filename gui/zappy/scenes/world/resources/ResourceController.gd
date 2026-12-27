@@ -15,6 +15,7 @@ var _base_origin: Vector3 = Vector3.ZERO
 var _origin: Vector3 = Vector3.ZERO
 var _target_origin_y: float = 0.0
 var _target_scale: float = 1.0
+var _highlight_scale_mult: float = 1.0
 var _has_initial_scale: bool = false
 var _time: float = 0.0
 
@@ -34,7 +35,7 @@ func _process(delta: float) -> void:
 func _step_animation(step_delta: float) -> void:
 	_time += step_delta * float_speed
 	var t: float = clampf(scale_lerp_speed * step_delta, 0.0, 1.0)
-	var next_s: float = lerpf(scale.x, _target_scale, t)
+	var next_s: float = lerpf(scale.x, _target_scale * _highlight_scale_mult, t)
 	scale = Vector3.ONE * next_s
 	_origin.y = lerpf(_origin.y, _target_origin_y, t)
 	position = _origin + Vector3(0.0, sin(_time) * float_height, 0.0)
@@ -56,5 +57,8 @@ func transform_by_quantity(quantity: float) -> void:
 	_target_origin_y = _base_origin.y + compute_target_y_offset(quantity)
 	if not _has_initial_scale:
 		_has_initial_scale = true
-		scale = Vector3.ONE * _target_scale
+		scale = Vector3.ONE * (_target_scale * _highlight_scale_mult)
 		_origin.y = _target_origin_y
+
+func set_highlight_scale(mult: float) -> void:
+	_highlight_scale_mult = mult

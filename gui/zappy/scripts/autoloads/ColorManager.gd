@@ -6,6 +6,7 @@ signal ink_shimmer_changed(value: float)
 signal palette_changed(palette: Dictionary)
 signal auto_cycle_changed(enabled: bool)
 signal misreg_scale_changed(value: float)
+signal dot_pitch_changed(mode_index: int)
 
 const PALETTES: Array[Dictionary] = [
 	{
@@ -80,6 +81,27 @@ func set_misreg_step(idx: int) -> void:
 
 func cycle_misreg() -> void:
 	set_misreg_step(misreg_step_index + 1)
+
+const DOT_PITCH_MODES: Array[Dictionary] = [
+	{"label": "AUTO", "pitch": 0.0},
+	{"label": "FINE", "pitch": 2.5},
+	{"label": "MED",  "pitch": 4.0},
+	{"label": "BOLD", "pitch": 5.5},
+]
+var dot_pitch_index: int = 0
+
+func get_dot_pitch_px() -> float:
+	return float(DOT_PITCH_MODES[dot_pitch_index]["pitch"])
+
+func get_dot_pitch_label() -> String:
+	return str(DOT_PITCH_MODES[dot_pitch_index]["label"])
+
+func set_dot_pitch_step(idx: int) -> void:
+	dot_pitch_index = posmod(idx, DOT_PITCH_MODES.size())
+	dot_pitch_changed.emit(dot_pitch_index)
+
+func cycle_dot_pitch() -> void:
+	set_dot_pitch_step(dot_pitch_index + 1)
 
 func set_auto_cycle(enabled: bool) -> void:
 	if auto_cycle_enabled == enabled:

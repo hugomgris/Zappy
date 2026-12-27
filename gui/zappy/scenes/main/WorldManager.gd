@@ -12,10 +12,14 @@ var _built_once: bool = false
 var _riso_3d_shader: Shader = preload("res://addons/riso_v2/riso_v2_3d.gdshader")
 var _mat_tile_light: ShaderMaterial
 var _mat_tile_dark: ShaderMaterial
+var _mat_tile_light_dim: ShaderMaterial
+var _mat_tile_dark_dim: ShaderMaterial
 
 func _ready() -> void:
-	_mat_tile_light = _make_riso_mat(0.14, 0.0, 0.56, Vector3(0.0, 0.0, 0.0))
-	_mat_tile_dark  = _make_riso_mat(0.55, 0.0, 1.0, Vector3(0.0, 0.48, 0.0))
+	_mat_tile_light     = _make_riso_mat(0.14, 0.0, 0.56, Vector3(0.0, 0.0, 0.0))
+	_mat_tile_dark      = _make_riso_mat(0.55, 0.0, 1.0,  Vector3(0.0, 0.48, 0.0))
+	_mat_tile_light_dim = _make_riso_mat(0.05, 0.0, 0.20, Vector3.ZERO)
+	_mat_tile_dark_dim  = _make_riso_mat(0.18, 0.0, 0.30, Vector3.ZERO)
 	GameData.world_initialized.connect(_on_world_initialized)
 	if not GameData.map_size == Vector2i.ZERO and not GameData.tiles.is_empty():
 		_on_world_initialized()
@@ -78,3 +82,22 @@ func _apply_riso_material(node: Node, mat: Material) -> void:
 		node.material_override = mat
 	for child in node.get_children():
 		_apply_riso_material(child, mat)
+
+func _apply_tile_only_material(node: Node, mat: Material) -> void:
+	if node.name == "PlayerSlots" or node.name == "ResourceSlots":
+		return
+	if node is MeshInstance3D:
+		node.material_override = mat
+	for child in node.get_children():
+		_apply_tile_only_material(child, mat)
+
+func set_board_dimmed(dimmed: bool) -> void:
+	for pos in _tiles.keys():
+		var tile: Area3D = _tiles[pos]
+		var is_dark: bool = ((pos.x + pos.y) % 2) == 1
+		var mat: ShaderMaterial
+		if dimmed:
+			mat = _mat_tile_dark_dim if is_dark else _mat_tile_light_dim
+		else:
+			mat = _mat_tile_dark if is_dark else _mat_tile_light
+		_apply_tile_only_material(tile, mat)

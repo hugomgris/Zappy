@@ -79,6 +79,7 @@ var _colors_ui: VBoxContainer = null
 var _colors_pal_label: Label = null
 var _colors_auto_btn: Button = null
 var _colors_misreg_btn: Button = null
+var _colors_dot_btn: Button = null
 var _colors_slot_btns: Array[Button] = []
 var _colors_swatch_tray: PanelContainer = null
 var _colors_orig_outer_top: float = -68.0
@@ -89,6 +90,11 @@ var _time_ui: VBoxContainer = null
 var _time_speed_label: Label = null
 var _time_pause_btn: Button = null
 var _time_tooltips_btn: Button = null
+
+var _stats_ui: Control = null
+var _stats_title: Label = null
+var _stats_body: Label = null
+var _stats_refresh_timer: float = 0.0
 
 func _ready() -> void:
 	GameData.update_leader_status.connect(_on_leader_update)
@@ -121,9 +127,16 @@ func _ready() -> void:
 	set_up_sliders()
 	_setup_colors_drawer_ui()
 	_setup_time_drawer_ui()
+	_setup_hover_stats_ui()
 	_apply_riso_v2()
 
 func _process(delta: float) -> void:
+	if _stats_ui and _stats_ui.visible:
+		_stats_refresh_timer += delta
+		if _stats_refresh_timer >= 0.2:
+			_stats_refresh_timer = 0.0
+			refresh_hover_stats()
+
 	if not is_number_cell and not _is_logo_cell:
 		return
 
@@ -164,6 +177,7 @@ func on_mouse_entered() -> void:
 	else:
 		_collider.scale = Vector2(2.0, 2.0)
 	
+	_show_hover_stats(true)
 	if get_node_or_null("ConsoleLog"):
 		ConsoleManager.console_hovered.emit()
 	
@@ -187,6 +201,7 @@ func on_mouse_exited() -> void:
 	
 	_collider.scale = Vector2(1.0, 1.0)
 	
+	_show_hover_stats(false)
 	if get_node_or_null("ConsoleLog"):
 		ConsoleManager.console_unhovered.emit()
 		
@@ -491,7 +506,7 @@ func _setup_colors_drawer_ui() -> void:
 	_colors_ui.z_index = 35
 	_colors_ui.position = Vector2(-120.0, -145.0)
 	_colors_ui.size = Vector2(240.0, 265.0)
-	_colors_ui.add_theme_constant_override("separation", 6)
+	_colors_ui.add_theme_constant_override("separation", 4)
 	add_child(_colors_ui)
 
 	# Slider caption
@@ -514,7 +529,7 @@ func _setup_colors_drawer_ui() -> void:
 	var pal_row := HBoxContainer.new()
 	pal_row.add_theme_constant_override("separation", 4)
 	var prev_btn := _make_riso_btn("<", font_bold, mat_direct, false)
-	prev_btn.custom_minimum_size = Vector2(32, 32)
+	prev_btn.custom_minimum_size = Vector2(30, 28)
 	prev_btn.pressed.connect(func(): ColorManager.prev_palette())
 	_colors_pal_label = Label.new()
 	_colors_pal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -525,35 +540,49 @@ func _setup_colors_drawer_ui() -> void:
 		_colors_pal_label.add_theme_font_override("font", font_bold)
 	_colors_pal_label.add_theme_font_size_override("font_size", 16)
 	var next_btn := _make_riso_btn(">", font_bold, mat_direct, false)
-	next_btn.custom_minimum_size = Vector2(32, 32)
+	next_btn.custom_minimum_size = Vector2(30, 28)
 	next_btn.pressed.connect(func(): ColorManager.next_palette())
 	pal_row.add_child(prev_btn)
 	pal_row.add_child(_colors_pal_label)
 	pal_row.add_child(next_btn)
 	_colors_ui.add_child(pal_row)
 
-	# Auto-cycle + Misreg + Reset row
+	# Auto-cycle + Reset row
 	var util_row := HBoxContainer.new()
 	util_row.add_theme_constant_override("separation", 4)
 	_colors_auto_btn = _make_riso_btn("AUTO: OFF", font_bold, mat_direct, true)
+	_colors_auto_btn.custom_minimum_size = Vector2(0, 28)
 	_colors_auto_btn.add_theme_font_size_override("font_size", 12)
 	_colors_auto_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_colors_auto_btn.toggled.connect(func(on: bool): ColorManager.set_auto_cycle(on))
-	_colors_misreg_btn = _make_riso_btn("REG: 1X", font_bold, mat_direct, false)
-	_colors_misreg_btn.add_theme_font_size_override("font_size", 12)
-	_colors_misreg_btn.custom_minimum_size = Vector2(74, 32)
-	_colors_misreg_btn.pressed.connect(func(): ColorManager.cycle_misreg())
 	var reset_btn := _make_riso_btn("RESET", font_bold, mat_direct, false)
+	reset_btn.custom_minimum_size = Vector2(74, 28)
 	reset_btn.add_theme_font_size_override("font_size", 12)
-	reset_btn.custom_minimum_size = Vector2(60, 32)
 	reset_btn.pressed.connect(func():
 		ColorManager.set_palette_index(ColorManager.current_palette_index)
 		ColorManager.set_misreg_step(1)
+		ColorManager.set_dot_pitch_step(0)
 	)
 	util_row.add_child(_colors_auto_btn)
-	util_row.add_child(_colors_misreg_btn)
 	util_row.add_child(reset_btn)
 	_colors_ui.add_child(util_row)
+
+	# Press controls row: REG | DOT
+	var press_row := HBoxContainer.new()
+	press_row.add_theme_constant_override("separation", 4)
+	_colors_misreg_btn = _make_riso_btn("REG: 1X", font_bold, mat_direct, false)
+	_colors_misreg_btn.custom_minimum_size = Vector2(0, 28)
+	_colors_misreg_btn.add_theme_font_size_override("font_size", 12)
+	_colors_misreg_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colors_misreg_btn.pressed.connect(func(): ColorManager.cycle_misreg())
+	_colors_dot_btn = _make_riso_btn("DOT: AUTO", font_bold, mat_direct, false)
+	_colors_dot_btn.custom_minimum_size = Vector2(0, 28)
+	_colors_dot_btn.add_theme_font_size_override("font_size", 12)
+	_colors_dot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_colors_dot_btn.pressed.connect(func(): ColorManager.cycle_dot_pitch())
+	press_row.add_child(_colors_misreg_btn)
+	press_row.add_child(_colors_dot_btn)
+	_colors_ui.add_child(press_row)
 
 	# Slot tabs: INK 0 | INK 1 | INK 2 | PAPER
 	var slot_row := HBoxContainer.new()
@@ -561,7 +590,8 @@ func _setup_colors_drawer_ui() -> void:
 	var labels := ["INK 0", "INK 1", "INK 2", "PAPER"]
 	for i in range(labels.size()):
 		var b := _make_riso_btn(labels[i], font_bold, mat_direct, true)
-		b.add_theme_font_size_override("font_size", 14)
+		b.custom_minimum_size = Vector2(0, 28)
+		b.add_theme_font_size_override("font_size", 13)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.button_pressed = (i == active_color_slot)
 		var idx := i
@@ -572,7 +602,7 @@ func _setup_colors_drawer_ui() -> void:
 
 	# Riso-printed casing for the HUD true-color swatches
 	_colors_swatch_tray = PanelContainer.new()
-	_colors_swatch_tray.custom_minimum_size = Vector2(240, 106)
+	_colors_swatch_tray.custom_minimum_size = Vector2(240, 100)
 	_colors_swatch_tray.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_colors_swatch_tray.material = mat_direct
 	var tray_sb := StyleBoxFlat.new()
@@ -585,9 +615,11 @@ func _setup_colors_drawer_ui() -> void:
 	ColorManager.palette_changed.connect(_sync_colors_ui)
 	ColorManager.auto_cycle_changed.connect(_sync_colors_auto_ui)
 	ColorManager.misreg_scale_changed.connect(_sync_colors_misreg_ui)
+	ColorManager.dot_pitch_changed.connect(_sync_colors_dot_ui)
 	_sync_colors_ui(ColorManager.get_palette())
 	_sync_colors_auto_ui(ColorManager.auto_cycle_enabled)
 	_sync_colors_misreg_ui(ColorManager.get_misreg_scale())
+	_sync_colors_dot_ui(ColorManager.dot_pitch_index)
 
 func _make_riso_btn(text: String, font_bold: Font, mat_direct: Material, toggleable: bool, fg_cov: Vector3 = COV_CELL_ODD, inv_text_cov: Vector3 = COV_KNOCKOUT) -> Button:
 	var b := Button.new()
@@ -650,6 +682,10 @@ func _sync_colors_auto_ui(enabled: bool) -> void:
 func _sync_colors_misreg_ui(val: float) -> void:
 	if _colors_misreg_btn:
 		_colors_misreg_btn.text = "REG: %dX" % int(round(val))
+
+func _sync_colors_dot_ui(_idx: int) -> void:
+	if _colors_dot_btn:
+		_colors_dot_btn.text = "DOT: %s" % ColorManager.get_dot_pitch_label()
 
 func _expand_vertical_drawer(expanded: bool, extra_h_local: float, ui_node: Control) -> void:
 	var scaled_node: Node = _positions.get_node_or_null("scaled")
@@ -845,3 +881,120 @@ func _setup_logo_letter_label() -> void:
 	var s: float = LOGO_PULSE_SCALES[_pulse_step]
 	_logo_letter_label.scale = Vector2(s, s)
 	_animations.add_child(_logo_letter_label)
+
+func is_resource_cell() -> bool:
+	return not is_number_cell and (fixed_animation in RESOURCE_ANIMS)
+
+func is_player_cell() -> bool:
+	return not is_number_cell and (fixed_animation in PLAYER_ANIMS)
+
+func _setup_hover_stats_ui() -> void:
+	if not (is_resource_cell() or is_player_cell()):
+		return
+	var mat_ink: Material = _get_riso_mat(COV_CELL_EVEN if odd else COV_CELL_ODD, 0)
+	var font_title: Font = load("res://assets/fonts/ZappyDisplay-Regular.ttf")
+	var font_body: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+
+	_stats_ui = Control.new()
+	_stats_ui.name = "HoverStatsUI"
+	_stats_ui.visible = false
+	_stats_ui.z_index = 35
+	_stats_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stats_ui)
+
+	_stats_title = Label.new()
+	_stats_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stats_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_stats_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stats_title.material = mat_ink
+	if font_title:
+		_stats_title.add_theme_font_override("font", font_title)
+	_stats_title.add_theme_font_size_override("font_size", 18)
+	_stats_ui.add_child(_stats_title)
+
+	_stats_body = Label.new()
+	_stats_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stats_body.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_stats_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stats_body.material = mat_ink
+	if font_body:
+		_stats_body.add_theme_font_override("font", font_body)
+	_stats_body.add_theme_font_size_override("font_size", 14)
+	_stats_body.add_theme_constant_override("line_spacing", 2)
+	_stats_ui.add_child(_stats_body)
+
+func _get_scaled_inner_bounds() -> Rect2:
+	var scaled_node: Node = _positions.get_node_or_null("scaled")
+	if scaled_node:
+		var inner: Control = scaled_node.get_node_or_null("Inner") as Control
+		if inner:
+			return Rect2(
+				Vector2(inner.offset_left, inner.offset_top) * 2.0,
+				Vector2(inner.offset_right - inner.offset_left, inner.offset_bottom - inner.offset_top) * 2.0
+			)
+	return Rect2(Vector2(-129.0, -129.0), Vector2(258.0, 258.0))
+
+func refresh_hover_stats() -> void:
+	if not _stats_ui:
+		return
+	var rect := _get_scaled_inner_bounds()
+	var pad := 10.0
+	var w := rect.size.x - pad * 2.0
+
+	if is_resource_cell():
+		var res_key := fixed_animation.to_lower()
+		var map_total := 0
+		var tile_count := 0
+		for t in GameData.tiles.values():
+			var q: int = int(t.resources.get(res_key, 0))
+			if q > 0:
+				map_total += q
+				tile_count += 1
+		var held := 0
+		for p in GameData.players.values():
+			held += int(p.inventory.get(res_key, 0))
+		_stats_title.text = fixed_animation.to_upper()
+		_stats_body.text = "MAP: %d (%d TILES)\nHELD: %d" % [map_total, tile_count, held]
+	elif is_player_cell():
+		var slot := GameConfig.TEAM_MASCOTS.find(fixed_animation.to_lower())
+		var team_name := ""
+		for t_key in GameData.teams.keys():
+			if str(t_key).to_lower() == fixed_animation.to_lower():
+				team_name = str(t_key)
+				break
+		if team_name.is_empty() and slot >= 0 and slot < GameData.teams.keys().size():
+			team_name = str(GameData.teams.keys()[slot])
+		if team_name.is_empty():
+			_stats_title.text = "EMPTY SLOT"
+			_stats_body.text = "NOT IN PLAY"
+		else:
+			var alive := 0
+			var max_lvl := 0
+			var food_total := 0
+			for p in GameData.players.values():
+				if str(p.team) == team_name:
+					alive += 1
+					max_lvl = maxi(max_lvl, int(p.level))
+					food_total += int(p.inventory.get("nourriture", 0))
+			_stats_title.text = team_name.to_upper()
+			_stats_body.text = "ALIVE: %d  MAX LVL: %d\nFOOD: %d" % [alive, max_lvl, food_total]
+
+	# Unified layout: Title top -> scaled sprite in clear middle -> Stats bottom
+	var is_tall := rect.size.y > 300.0
+	var spr_scale := 1.65 if is_tall else 1.42
+	_animations.scale = Vector2(spr_scale, spr_scale)
+	_animations.position = Vector2(0.0, -6.0)
+	_stats_title.position = Vector2(rect.position.x + pad, rect.position.y + 8.0)
+	_stats_title.size = Vector2(w, 28.0)
+	_stats_body.position = Vector2(rect.position.x + pad, rect.end.y - 46.0)
+	_stats_body.size = Vector2(w, 40.0)
+
+func _show_hover_stats(show: bool) -> void:
+	if not _stats_ui:
+		return
+	_stats_ui.visible = show
+	if show:
+		_stats_refresh_timer = 0.0
+		refresh_hover_stats()
+	else:
+		_animations.position = Vector2.ZERO

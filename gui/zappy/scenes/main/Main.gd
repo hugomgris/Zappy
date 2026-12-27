@@ -31,6 +31,7 @@ func _ready() -> void:
 	ColorManager.ink_shimmer_changed.connect(_on_ink_shimmer_changed)
 	ColorManager.palette_changed.connect(_on_palette_changed)
 	ColorManager.misreg_scale_changed.connect(_on_misreg_scale_changed)
+	ColorManager.dot_pitch_changed.connect(func(_idx: int): _update_board_halftone_pitch())
 	TimeManager.time_value_changed.connect(_on_time_value_changed)
 	
 	_fetch_shader_material()
@@ -318,6 +319,35 @@ func _update_hover_halftone_rect() -> void:
 	else:
 		_shader.set_shader_parameter("ui_hover_rect_px", Vector4.ZERO)
 	_sync_color_drawer_hover()
+	_sync_cross_highlight()
+
+func _sync_cross_highlight() -> void:
+	var pm := get_node_or_null("PlayerManager")
+	var rm := get_node_or_null("ResourceManager")
+	var wm := get_node_or_null("WorldRoot")
+
+	if _hovered_cell != null and _hovered_cell.is_resource_cell():
+		if rm and rm.has_method("set_highlight"):
+			rm.set_highlight(_hovered_cell.fixed_animation, true)
+		if pm and pm.has_method("set_highlight"):
+			pm.set_highlight("", true)
+		if wm and wm.has_method("set_board_dimmed"):
+			wm.set_board_dimmed(true)
+	elif _hovered_cell != null and _hovered_cell.is_player_cell():
+		if pm and pm.has_method("set_highlight"):
+			pm.set_highlight(_hovered_cell.fixed_animation, true)
+		if rm and rm.has_method("set_highlight"):
+			rm.set_highlight("", true)
+		if wm and wm.has_method("set_board_dimmed"):
+			wm.set_board_dimmed(true)
+	else:
+		if pm and pm.has_method("set_highlight"):
+			pm.set_highlight("", false)
+		if rm and rm.has_method("set_highlight"):
+			rm.set_highlight("", false)
+		if wm and wm.has_method("set_board_dimmed"):
+			wm.set_board_dimmed(false)
+	_update_board_halftone_pitch()
 
 func _fetch_shader_material() -> void:
 	_shader = post_processing.material
@@ -436,3 +466,26 @@ func _on_palette_changed(palette: Dictionary) -> void:
 	_shader.set_shader_parameter("ink0_opacity", op.x)
 	_shader.set_shader_parameter("ink1_opacity", op.y)
 	_shader.set_shader_parameter("ink2_opacity", op.z)
+
+func _process(_delta: float) -> void:
+	_update_board_halftone_pitch()
+
+func _update_board_halftone_pitch() -> void:
+	if not _shader:
+		return
+	var highlight_active := _hovered_cell != null and (_hovered_cell.is_resource_cell() or _hovered_cell.is_player_cell())
+	var manual_pitch: float = ColorManager.get_dot_pitch_px()
+	var pitch := 5.0
+	if highlight_active:
+		pitch = minf(manual_pitch, 2.5) if manual_pitch > 0.0 else 2.5
+	elif manual_pitch > 0.0:
+		pitch = manual_pitch
+	else:
+		var cam := game_sub_viewport.get_camera_3d()
+		if cam and _camera_rig:
+			var dist := cam.global_position.distance_to(_camera_rig.global_position)
+			var t := clampf((dist - 8.0) / 30.0, 0.0, 1.0)
+			pitch = lerpf(5.0, 2.5, t)
+	_shader.set_shader_parameter("ink0_pitch_px", pitch)
+	_shader.set_shader_parameter("ink1_pitch_px", pitch)
+	_shader.set_shader_parameter("ink2_pitch_px", pitch)
