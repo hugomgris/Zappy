@@ -1208,7 +1208,7 @@ static int m_command_expulse(void* _p, void* _arg)
     p = (player*)_p;
     t = MAP(p->pos.x, p->pos.y);
     if (t->players == NULL)
-        return m_player_respond(p, "expulse", NULL, "ok");
+        return m_player_respond(p, "expulse", NULL, "ko");
 
     new_x = p->pos.x;
     new_y = p->pos.y;
@@ -1223,26 +1223,29 @@ static int m_command_expulse(void* _p, void* _arg)
 
     /* Nothing to push when the destination is this very tile (map of width/height 1). */
     if (new_x == p->pos.x && new_y == p->pos.y)
-        return m_player_respond(p, "expulse", NULL, "ok");
+        return m_player_respond(p, "expulse", NULL, "ko");
 
     /* The victim comes from the square opposite to the push direction, and
      * K is given relative to the victim's own orientation (subject III.11). */
     int from_dir = (p->dir + 2) % 4;
+    bool pushed_any = false;
 
     /* m_game_move_player() unlinks `it` and clears its next_on_tile: save the
      * successor before moving, otherwise only the first victim is pushed. */
-    {
-        char pex_buf[64];
-        snprintf(pex_buf, sizeof(pex_buf), "pex #%d\n", p->id);
-        m_gfx_notify_all(pex_buf);
-    }
-
     player* next;
     for (it = t->players; it; it = next)
     {
         next = it->next_on_tile;
         if (it->id == p->id || it->to_be_claimed)
             continue;
+
+        if (!pushed_any)
+        {
+            char pex_buf[64];
+            snprintf(pex_buf, sizeof(pex_buf), "pex #%d\n", p->id);
+            m_gfx_notify_all(pex_buf);
+            pushed_any = true;
+        }
 
         dir_string = direction_table[it->dir][from_dir];
 
@@ -1251,7 +1254,7 @@ static int m_command_expulse(void* _p, void* _arg)
         m_player_respond(it, "deplacement", NULL, (char*)dir_string);
     }
 
-    return m_player_respond(p, "expulse", NULL, "ok");
+    return m_player_respond(p, "expulse", NULL, pushed_any ? "ok" : "ko");
 }
 
 static int minimal_delta(int delta, int max)
