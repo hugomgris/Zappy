@@ -21,6 +21,7 @@ var _color_drawer: Control = null
 var _tooltips_enabled: bool = true
 var _game_paused: bool = false
 var _time_cell: FrameCellController = null
+var _follow_mode: String = "" # "" = off, "__LEADER__" = overall leader, or team name
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -37,6 +38,8 @@ func _ready() -> void:
 	_fetch_shader_material()
 	_setup_color_drawer()
 	_setup_time_cell()
+	if _camera_rig and _camera_rig.has_signal("follow_interrupted"):
+		_camera_rig.follow_interrupted.connect(func(): set_follow_mode(""))
 	_on_palette_changed(ColorManager.get_palette())
 	_on_misreg_scale_changed(ColorManager.get_misreg_scale())
 	_style_start_button_riso_v2()
@@ -111,6 +114,9 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and not is_scroll:
 		var control_at_pos := get_viewport().gui_get_hovered_control()
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _hovered_cell != null:
+			if control_at_pos == null or control_at_pos == post_processing:
+				_handle_frame_cell_click(_hovered_cell)
 		if control_at_pos != null:
 			return
 
@@ -209,9 +215,11 @@ func _setup_time_cell() -> void:
 	_time_cell.tooltips_toggled.connect(func(on: bool): set_tooltips_enabled(on))
 	_time_cell.pause_toggled.connect(func(on: bool): set_game_paused(on))
 	_time_cell.camera_reset_requested.connect(func():
-		if _camera_rig and _camera_rig.has_method("initialize_for_map"):
-			_camera_rig.initialize_for_map(GameData.map_size)
+		set_follow_mode("")
+		if _camera_rig and _camera_rig.has_method("reset_view"):
+			_camera_rig.reset_view()
 	)
+	_time_cell.follow_cycle_requested.connect(_cycle_follow_mode)
 	_time_cell.sync_tooltips_state(_tooltips_enabled)
 	_time_cell.sync_pause_state(_game_paused)
 
@@ -393,6 +401,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_P:
 		ColorManager.set_auto_cycle(not ColorManager.auto_cycle_enabled)
+	elif event.keycode == KEY_F:
+		_cycle_follow_mode(-1 if event.shift_pressed else 1)
 
 func _capture_frame() -> void:
 	await RenderingServer.frame_post_draw
@@ -468,6 +478,7 @@ func _on_palette_changed(palette: Dictionary) -> void:
 	_shader.set_shader_parameter("ink2_opacity", op.z)
 
 func _process(_delta: float) -> void:
+	_update_camera_follow()
 	_update_board_halftone_pitch()
 
 func _update_board_halftone_pitch() -> void:
@@ -489,3 +500,56 @@ func _update_board_halftone_pitch() -> void:
 	_shader.set_shader_parameter("ink0_pitch_px", pitch)
 	_shader.set_shader_parameter("ink1_pitch_px", pitch)
 	_shader.set_shader_parameter("ink2_pitch_px", pitch)
+
+func _handle_frame_cell_click(cell: FrameCellController) -> bool:
+	if cell.is_player_cell():
+		var pm := get_node_or_null("PlayerManager")
+		var team_name: String = pm.get_team_name_for_mascot(cell.fixed_animation) if pm and pm.has_method("get_team_name_for_mascot") else ""
+		if team_name.is_empty():
+			return false
+		set_follow_mode("" if _follow_mode == team_name else team_name)
+		cell.refresh_hover_stats()
+		return true
+	elif cell.is_number_cell:
+		set_follow_mode("" if _follow_mode == "__LEADER__" else "__LEADER__")
+		return true
+	return false
+
+func _cycle_follow_mode(step: int = 1) -> void:
+	var options: Array[String] = ["", "__LEADER__"]
+	for t_name in GameData.teams.keys():
+		options.append(str(t_name))
+	var idx := options.find(_follow_mode)
+	set_follow_mode(options[posmod(idx + step, options.size())])
+
+func set_follow_mode(mode: String) -> void:
+	if _follow_mode == mode:
+		return
+	_follow_mode = mode
+	FrameCellController.followed_team_name = mode
+	var active := not _follow_mode.is_empty()
+	if _camera_rig and _camera_rig.has_method("set_follow_active"):
+		_camera_rig.set_follow_active(active, active)
+	var label := "FOLLOW: OFF"
+	if _follow_mode == "__LEADER__":
+		label = "FOLLOW: LDR"
+	elif active:
+		label = "FLW: %s" % _follow_mode.to_upper().left(6)
+	if _time_cell and _time_cell.has_method("sync_follow_state"):
+		_time_cell.sync_follow_state(label, active)
+	print("[Camera] ", label)
+
+func _update_camera_follow() -> void:
+	if _follow_mode.is_empty() or not _camera_rig:
+		return
+	var pm := get_node_or_null("PlayerManager")
+	if not pm or not pm.has_method("get_leader_player_id"):
+		return
+	var team_filter := "" if _follow_mode == "__LEADER__" else _follow_mode
+	var pid: int = pm.get_leader_player_id(team_filter)
+	if pid == -1:
+		set_follow_mode("")
+		return
+	var scene: Node3D = pm.get_player_scene(pid)
+	if scene:
+		_camera_rig.focus_on(scene.global_position)

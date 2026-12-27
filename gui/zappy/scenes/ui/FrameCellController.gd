@@ -6,6 +6,7 @@ signal color_slot_changed(slot_index: int)
 signal tooltips_toggled(enabled: bool)
 signal pause_toggled(paused: bool)
 signal camera_reset_requested()
+signal follow_cycle_requested()
 
 const CELL_SIZE: int = 135
 
@@ -34,6 +35,7 @@ const PLAYER_ANIMS: Array[String] = [
 	"Piry", "Cuby", "Bally", "Octy", "Cily", "Plusy"
 ]
 static var _riso_mats: Dictionary = {}
+static var followed_team_name: String = ""
 
 @onready var _positions: Node2D = $Positions
 @onready var _animations: Node2D = $Animations
@@ -90,6 +92,7 @@ var _time_ui: VBoxContainer = null
 var _time_speed_label: Label = null
 var _time_pause_btn: Button = null
 var _time_tooltips_btn: Button = null
+var _time_follow_btn: Button = null
 
 var _stats_ui: Control = null
 var _stats_title: Label = null
@@ -768,14 +771,21 @@ func _setup_time_drawer_ui() -> void:
 	row1.add_child(_time_tooltips_btn)
 	_time_ui.add_child(row1)
 
-	# Quick-action row 2: RESET CAMERA
-	var reset_cam_btn := _make_riso_btn("RESET CAMERA [R]", font_bold, mat_direct, false, COV_CELL_EVEN, COV_CELL_ODD)
+	# Quick-action row 2: RESET CAM | FOLLOW
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 6)
+	var reset_cam_btn := _make_riso_btn("RESET [R]", font_bold, mat_direct, false, COV_CELL_EVEN, COV_CELL_ODD)
 	reset_cam_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_cam_btn.pressed.connect(func(): camera_reset_requested.emit())
-	_time_ui.add_child(reset_cam_btn)
+	_time_follow_btn = _make_riso_btn("FOLLOW: OFF", font_bold, mat_direct, true, COV_CELL_EVEN, COV_CELL_ODD)
+	_time_follow_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_time_follow_btn.pressed.connect(func(): follow_cycle_requested.emit())
+	row2.add_child(reset_cam_btn)
+	row2.add_child(_time_follow_btn)
+	_time_ui.add_child(row2)
 
 	var sp2 := Control.new()
-	sp2.custom_minimum_size = Vector2(0, 12)
+	sp2.custom_minimum_size = Vector2(0, 4)
 	sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_time_ui.add_child(sp2)
 
@@ -795,6 +805,7 @@ func _setup_time_drawer_ui() -> void:
 		["Q / E", "ROTATE CAM"],
 		["SCROLL", "ZOOM"],
 		["R", "RESET CAM"],
+		["F / SH+F", "FOLLOW"],
 		["SPACE", "PAUSE"],
 		["T", "TOOLTIPS"],
 		["C / SH+C", "PALETTE"],
@@ -804,7 +815,7 @@ func _setup_time_drawer_ui() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 4)
+	grid.add_theme_constant_override("v_separation", 2)
 	for pair in binds:
 		var k_lbl := Label.new()
 		k_lbl.text = pair[0]
@@ -977,7 +988,8 @@ func refresh_hover_stats() -> void:
 					max_lvl = maxi(max_lvl, int(p.level))
 					food_total += int(p.inventory.get("nourriture", 0))
 			_stats_title.text = team_name.to_upper()
-			_stats_body.text = "ALIVE: %d  MAX LVL: %d\nFOOD: %d" % [alive, max_lvl, food_total]
+			var hint := "FOLLOWING" if followed_team_name == team_name else "CLICK TO FOLLOW"
+			_stats_body.text = "ALIVE: %d  MAX LVL: %d\nFOOD: %d  •  %s" % [alive, max_lvl, food_total, hint]
 
 	# Unified layout: Title top -> scaled sprite in clear middle -> Stats bottom
 	var is_tall := rect.size.y > 300.0
@@ -998,3 +1010,8 @@ func _show_hover_stats(show: bool) -> void:
 		refresh_hover_stats()
 	else:
 		_animations.position = Vector2.ZERO
+
+func sync_follow_state(label: String, active: bool) -> void:
+	if _time_follow_btn:
+		_time_follow_btn.set_pressed_no_signal(active)
+		_time_follow_btn.text = label
