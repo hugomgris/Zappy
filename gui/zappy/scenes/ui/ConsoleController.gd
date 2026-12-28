@@ -20,6 +20,7 @@ func _ready() -> void:
 	z_index = _animations.z_index + 1
 	text = ""
 	scroll_active = false
+	autowrap_mode = TextServer.AUTOWRAP_OFF
 
 	ConsoleManager.console_update_received.connect(_on_console_update_received)
 	ConsoleManager.console_hovered.connect(_on_hovered)
@@ -96,9 +97,12 @@ func _refresh_display() -> void:
 
 func _occupy_cell_width(label: String, suffix: String) -> String:
 	var target := 50 if _is_hovered else 38
-	while label.length() < target - suffix.length():
-		label += "."
-	return label + suffix
+	var min_dots := 2
+	var max_label := maxi(1, target - suffix.length() - min_dots)
+	if label.length() > max_label:
+		label = label.left(max_label - 1) + "…"
+	var dots := ".".repeat(maxi(min_dots, target - label.length() - suffix.length()))
+	return label + dots + suffix
 
 func _on_hovered() -> void:
 	_is_hovered = true

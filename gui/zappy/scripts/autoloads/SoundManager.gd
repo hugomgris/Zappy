@@ -30,6 +30,8 @@ var _layer_current: Array[float] = []
 
 var _chime_pool: Array[AudioStreamPlayer] = []
 var _chime_banks: Dictionary = {} # event_type -> Array[AudioStreamWAV]
+var _team_banks: Dictionary = {} # event_type -> Array[Array[AudioStreamWAV]] (6 team voices)
+var _team_voice_map: Dictionary = {} # team_name -> int (0..5)
 var _last_event_ms: Dictionary = {}
 var _last_any_chime_ms: int = 0
 
@@ -418,6 +420,33 @@ func _bake_chimes() -> void:
 		_synth_arpeggio([146.83, 293.66, 369.99, 440.00, 587.33, 659.25, 739.99], 0.085, 1.85, 0.17),
 	]
 
+	# Per-team pentatonic voice banks (6 distinct registers/timbres in D Major Pentatonic)
+	# Slot 0..2: warm low-to-mid kalimbas | Slot 3..5: brighter mid-to-high kalimba & FM bells
+	_team_banks["pgt"] = [
+		[_synth_kalimba(293.66, 0.21, 0.14), _synth_kalimba(329.63, 0.20, 0.14)],            # Team 0: D4 / E4
+		[_synth_kalimba(369.99, 0.20, 0.14), _synth_kalimba(440.00, 0.20, 0.14)],            # Team 1: F#4 / A4
+		[_synth_kalimba(440.00, 0.19, 0.13), _synth_kalimba(493.88, 0.19, 0.13)],            # Team 2: A4 / B4
+		[_synth_kalimba(493.88, 0.19, 0.13), _synth_fm_bell(587.33, 2.0, 0.55, 0.21, 0.12)], # Team 3: B4 / D5
+		[_synth_fm_bell(587.33, 2.0, 0.65, 0.21, 0.12), _synth_fm_bell(659.25, 2.0, 0.65, 0.21, 0.12)], # Team 4: D5 / E5
+		[_synth_fm_bell(739.99, 1.5, 0.60, 0.20, 0.11), _synth_fm_bell(880.00, 1.5, 0.55, 0.19, 0.11)], # Team 5: F#5 / A5
+	]
+	_team_banks["pdr"] = [
+		[_synth_soft_knock(240.0, 175.0, 0.14, 0.14), _synth_kalimba(220.00, 0.18, 0.13)],   # Team 0: A3
+		[_synth_kalimba(246.94, 0.18, 0.13), _synth_soft_knock(280.0, 200.0, 0.14, 0.14)],   # Team 1: B3
+		[_synth_kalimba(293.66, 0.18, 0.13), _synth_soft_knock(310.0, 220.0, 0.14, 0.13)],   # Team 2: D4
+		[_synth_kalimba(329.63, 0.17, 0.13), _synth_kalimba(293.66, 0.17, 0.12)],            # Team 3: E4 / D4
+		[_synth_kalimba(369.99, 0.17, 0.12), _synth_kalimba(329.63, 0.17, 0.12)],            # Team 4: F#4 / E4
+		[_synth_kalimba(440.00, 0.16, 0.12), _synth_kalimba(369.99, 0.16, 0.12)],            # Team 5: A4 / F#4
+	]
+	_team_banks["pbc"] = [
+		[_synth_fm_bell(440.00, 2.0, 0.75, 0.30, 0.10)],                                     # Team 0: A4 ping
+		[_synth_fm_bell(493.88, 2.0, 0.75, 0.30, 0.10)],                                     # Team 1: B4 ping
+		[_synth_fm_bell(587.33, 2.0, 0.80, 0.29, 0.10)],                                     # Team 2: D5 ping
+		[_synth_fm_bell(659.25, 2.5, 0.85, 0.29, 0.10)],                                     # Team 3: E5 ping
+		[_synth_fm_bell(739.99, 2.0, 0.80, 0.28, 0.095)],                                    # Team 4: F#5 ping
+		[_synth_fm_bell(880.00, 1.5, 0.70, 0.28, 0.095)],                                    # Team 5: A5 ping
+	]
+
 	for i in range(CHIME_VOICES):
 		var p := AudioStreamPlayer.new()
 		p.name = "ChimeVoice%d" % i
@@ -438,6 +467,7 @@ func start_soundscape() -> void:
 
 func reset_soundscape() -> void:
 	_game_ended = false
+	_team_voice_map.clear()
 	_soundscape_started = false
 	for i in range(_layer_players.size()):
 		_layer_current[i] = 0.0
@@ -476,7 +506,20 @@ func _get_free_chime_voice() -> AudioStreamPlayer:
 			return p
 	return null
 
-func play_event(event_type: String, _data: Dictionary = {}) -> void:
+func _get_team_slot(data: Dictionary) -> int:
+	var team_name: String = str(data.get("team", ""))
+	if team_name.is_empty() and data.has("player_id"):
+		var p: GameData.PlayerData = GameData.get_player(int(data["player_id"]))
+		if p != null:
+			team_name = str(p.team)
+	if team_name.is_empty():
+		return -1
+	if not _team_voice_map.has(team_name):
+		var idx := GameData.teams.keys().find(team_name)
+		_team_voice_map[team_name] = (idx if idx >= 0 else _team_voice_map.size()) % 6
+	return int(_team_voice_map[team_name])
+
+func play_event(event_type: String, data: Dictionary = {}) -> void:
 	if event_type == "seg":
 		trigger_game_over()
 		return
@@ -500,10 +543,18 @@ func play_event(event_type: String, _data: Dictionary = {}) -> void:
 	if voice == null:
 		return
 
-	var bank: Array = _chime_banks[event_type]
+	var team_slot := _get_team_slot(data)
+	var chosen_stream: AudioStreamWAV
+	if team_slot >= 0 and _team_banks.has(event_type):
+		var t_banks: Array = _team_banks[event_type]
+		var t_bank: Array = t_banks[team_slot % t_banks.size()]
+		chosen_stream = t_bank[_rng.randi() % t_bank.size()]
+	else:
+		var bank: Array = _chime_banks[event_type]
+		chosen_stream = bank[team_slot % bank.size()] if team_slot >= 0 else bank[_rng.randi() % bank.size()]
 	_last_event_ms[event_type] = now
 	_last_any_chime_ms = now
-	voice.stream = bank[_rng.randi() % bank.size()]
+	voice.stream = chosen_stream
 	voice.pitch_scale = 1.0
 	voice.volume_db = -3.5
 	voice.play()
