@@ -94,6 +94,12 @@ var _time_pause_btn: Button = null
 var _time_tooltips_btn: Button = null
 var _time_follow_btn: Button = null
 
+const VOLUME_EXTRA_H_LOCAL: float = 68.0 # +136px upward at 2x scale (1 cell shorter than Colors -> 5-4-3 staircase)
+var _volume_ui: VBoxContainer = null
+var _volume_master_label: Label = null
+var _volume_mute_btn: Button = null
+var _volume_layer_labels: Dictionary = {}
+
 var _stats_ui: Control = null
 var _stats_title: Label = null
 var _stats_body: Label = null
@@ -130,6 +136,7 @@ func _ready() -> void:
 	set_up_sliders()
 	_setup_colors_drawer_ui()
 	_setup_time_drawer_ui()
+	_setup_volume_drawer_ui()
 	_setup_hover_stats_ui()
 	_apply_riso_v2()
 
@@ -160,6 +167,7 @@ func _process(delta: float) -> void:
 			_logo_letter_label.scale = Vector2(s, s)
 	
 func on_mouse_entered() -> void:
+	SoundManager.play_ui_hover()
 	_positions.scale = Vector2(2.0, 2.0)
 	if is_number_cell:
 		_leader_cell.scale = Vector2(2.0, 2.0)
@@ -177,6 +185,8 @@ func on_mouse_entered() -> void:
 		_expand_vertical_drawer(true, COLORS_EXTRA_H_LOCAL, _colors_ui)
 	elif fixed_animation == "Time":
 		_expand_vertical_drawer(true, TIME_EXTRA_H_LOCAL, _time_ui)
+	elif fixed_animation == "Volume":
+		_expand_vertical_drawer(true, VOLUME_EXTRA_H_LOCAL, _volume_ui)
 	else:
 		_collider.scale = Vector2(2.0, 2.0)
 	
@@ -189,6 +199,8 @@ func on_mouse_exited() -> void:
 		_expand_vertical_drawer(false, COLORS_EXTRA_H_LOCAL, _colors_ui)
 	elif fixed_animation == "Time":
 		_expand_vertical_drawer(false, TIME_EXTRA_H_LOCAL, _time_ui)
+	elif fixed_animation == "Volume":
+		_expand_vertical_drawer(false, VOLUME_EXTRA_H_LOCAL, _volume_ui)
 	_remove_scaled_layout()
 	_positions.scale = Vector2(1.0, 1.0)
 	if is_number_cell:
@@ -256,6 +268,8 @@ func preload_number_sprites() -> void:
 		_leader_level_label.add_theme_font_override("font", zappy_font)
 	_leader_level_label.add_theme_font_size_override("font_size", 94)
 	_leader_cell.add_child(_leader_level_label)
+	_top_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leader_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_text.visible = true
 	_leader_name.visible = true
 	
@@ -333,8 +347,9 @@ func set_up_sliders() -> void:
 	_slider.visible = true
 	match _selected_animation.name:
 		"Volume":
-			
 			_slider.max_value = SoundManager.SNAP_STEPS
+			@warning_ignore("integer_division")
+			_current_volume_step = clampi(int(round(float(SoundManager.volume) / float(100 / SoundManager.SNAP_STEPS))), 0, SoundManager.SNAP_STEPS)
 			_slider.value = _current_volume_step
 			
 			_slider.value_changed.connect(func(v):
@@ -665,6 +680,8 @@ func _make_riso_btn(text: String, font_bold: Font, mat_direct: Material, togglea
 	b.add_theme_color_override("font_hover_color", c_paper)
 	b.add_theme_color_override("font_pressed_color", c_paper)
 	b.add_theme_color_override("font_hover_pressed_color", c_paper)
+	b.mouse_entered.connect(func(): SoundManager.play_ui_hover())
+	b.pressed.connect(func(): SoundManager.play_ui_click())
 	return b
 
 func _select_color_slot(slot_idx: int) -> void:
@@ -811,6 +828,7 @@ func _setup_time_drawer_ui() -> void:
 		["T", "TOOLTIPS"],
 		["C / SH+C", "PALETTE"],
 		["P", "AUTO PAL"],
+		["M", "MUTE AUDIO"],
 		["F12", "CAPTURE"],
 	]
 	var grid := GridContainer.new()
@@ -1016,3 +1034,117 @@ func sync_follow_state(label: String, active: bool) -> void:
 	if _time_follow_btn:
 		_time_follow_btn.set_pressed_no_signal(active)
 		_time_follow_btn.text = label
+
+func _setup_volume_drawer_ui() -> void:
+	if fixed_animation != "Volume":
+		return
+	var scaled_node: Node = _positions.get_node_or_null("scaled")
+	if scaled_node:
+		var outer: Control = scaled_node.get_node_or_null("Outer") as Control
+		var inner: Control = scaled_node.get_node_or_null("Inner") as Control
+		if outer:
+			_colors_orig_outer_top = outer.offset_top
+		if inner:
+			_colors_orig_inner_top = inner.offset_top
+
+	var fg_cov: Vector3 = COV_CELL_EVEN if odd else COV_CELL_ODD
+	var inv_cov: Vector3 = COV_CELL_ODD if odd else COV_CELL_EVEN
+	var mat_ink := _get_riso_mat(fg_cov, 0)
+	var mat_direct := _get_riso_mat(Vector3(1.0, 1.0, 1.0), 3)
+	var font_bold: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+
+	_volume_ui = VBoxContainer.new()
+	_volume_ui.visible = false
+	_volume_ui.z_index = 35
+	_volume_ui.position = Vector2(-116.0, -20.0)
+	_volume_ui.size = Vector2(232.0, 142.0)
+	_volume_ui.add_theme_constant_override("separation", 4)
+	add_child(_volume_ui)
+
+	_volume_master_label = Label.new()
+	_volume_master_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_volume_master_label.material = mat_ink
+	if font_bold:
+		_volume_master_label.add_theme_font_override("font", font_bold)
+	_volume_master_label.add_theme_font_size_override("font_size", 16)
+	_volume_ui.add_child(_volume_master_label)
+
+	var vol_spacer := Control.new()
+	vol_spacer.custom_minimum_size = Vector2(0, 6)
+	vol_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_volume_ui.add_child(vol_spacer)
+
+	_volume_mute_btn = _make_riso_btn("SOUND: ON [M]", font_bold, mat_direct, true, fg_cov, inv_cov)
+	_volume_mute_btn.custom_minimum_size = Vector2(0, 26)
+	_volume_mute_btn.add_theme_font_size_override("font_size", 12)
+	_volume_mute_btn.toggled.connect(func(on: bool): SoundManager.set_muted(not on))
+	_volume_ui.add_child(_volume_mute_btn)
+
+	var layer_specs := [
+		{"key": "drone",  "label": "DRONE"},
+		{"key": "chimes", "label": "CHIMES"},
+		{"key": "ui",     "label": "UI"},
+	]
+	for spec in layer_specs:
+		var key: String = spec["key"]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+
+		var name_lbl := Label.new()
+		name_lbl.text = spec["label"]
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_lbl.material = mat_ink
+		if font_bold:
+			name_lbl.add_theme_font_override("font", font_bold)
+		name_lbl.add_theme_font_size_override("font_size", 13)
+
+		var minus_btn := _make_riso_btn("-", font_bold, mat_direct, false, fg_cov, inv_cov)
+		minus_btn.custom_minimum_size = Vector2(30, 24)
+		minus_btn.pressed.connect(func(): _step_audio_layer(key, -10))
+
+		var val_lbl := Label.new()
+		val_lbl.custom_minimum_size = Vector2(44, 24)
+		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		val_lbl.material = mat_ink
+		if font_bold:
+			val_lbl.add_theme_font_override("font", font_bold)
+		val_lbl.add_theme_font_size_override("font_size", 13)
+		_volume_layer_labels[key] = val_lbl
+
+		var plus_btn := _make_riso_btn("+", font_bold, mat_direct, false, fg_cov, inv_cov)
+		plus_btn.custom_minimum_size = Vector2(30, 24)
+		plus_btn.pressed.connect(func(): _step_audio_layer(key, 10))
+
+		row.add_child(name_lbl)
+		row.add_child(minus_btn)
+		row.add_child(val_lbl)
+		row.add_child(plus_btn)
+		_volume_ui.add_child(row)
+
+	SoundManager.volume_changed.connect(_sync_volume_ui)
+	SoundManager.mute_changed.connect(func(_m: bool): _sync_volume_ui())
+	_sync_volume_ui()
+
+func _step_audio_layer(layer_key: String, delta_pct: int) -> void:
+	match layer_key:
+		"drone":  SoundManager.set_soundscape_volume(SoundManager.soundscape_volume + delta_pct)
+		"chimes": SoundManager.set_chimes_volume(SoundManager.chimes_volume + delta_pct)
+		"ui":     SoundManager.set_ui_volume(SoundManager.ui_volume + delta_pct)
+
+func _sync_volume_ui() -> void:
+	if _volume_master_label:
+		if SoundManager.is_muted:
+			_volume_master_label.text = "MASTER  MUTED"
+		else:
+			_volume_master_label.text = "MASTER  %d%%" % SoundManager.volume
+	if _volume_mute_btn:
+		_volume_mute_btn.set_pressed_no_signal(not SoundManager.is_muted)
+		_volume_mute_btn.text = "SOUND: OFF [M]" if SoundManager.is_muted else "SOUND: ON [M]"
+	if _volume_layer_labels.has("drone"):
+		_volume_layer_labels["drone"].text = "%d%%" % SoundManager.soundscape_volume
+	if _volume_layer_labels.has("chimes"):
+		_volume_layer_labels["chimes"].text = "%d%%" % SoundManager.chimes_volume
+	if _volume_layer_labels.has("ui"):
+		_volume_layer_labels["ui"].text = "%d%%" % SoundManager.ui_volume

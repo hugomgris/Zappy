@@ -107,11 +107,17 @@ func _rebuild_swatches() -> void:
 		btn.add_theme_stylebox_override("hover", sb)
 		btn.add_theme_stylebox_override("pressed", sb)
 
-		btn.mouse_entered.connect(func(): mat.set_shader_parameter("ink_coverage", 0.96))
+		btn.mouse_entered.connect(func():
+			mat.set_shader_parameter("ink_coverage", 0.96)
+			SoundManager.play_ui_hover()
+		)
 		btn.mouse_exited.connect(func(): mat.set_shader_parameter("ink_coverage", 0.86))
 
 		var picked := c
-		btn.pressed.connect(func(): _apply_swatch(picked))
+		btn.pressed.connect(func():
+			SoundManager.play_ui_click()
+			_apply_swatch(picked)
+		)
 		_grid.add_child(btn)
 
 func _apply_swatch(c: Color) -> void:
