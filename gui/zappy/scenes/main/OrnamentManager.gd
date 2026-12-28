@@ -292,6 +292,8 @@ var _board_center: Vector3 = Vector3.ZERO
 var _board_radius: float = 10.0
 var _ref_ortho_size: float = 18.0
 var _last_zoom_scale: float = -1.0
+var _session_seed: int = 0
+var _last_map_size: Vector2i = Vector2i(10, 10)
 
 func _ensure_shaders() -> void:
 	if _cloud_shader == null:
@@ -314,7 +316,11 @@ func _cloud_tone(tone_id: int) -> Array[Vector3]:
 		_: # Soft twilight overprint (ink0 + ink1 + touch of ink2)
 			return [Vector3(0.22, 0.22, 0.12), Vector3(0.34, 0.34, 0.18)]
 
-func build_for_map(map_size: Vector2i) -> void:
+func reroll_seed(custom_seed: int = -1) -> void:
+	build_for_map(_last_map_size, custom_seed)
+
+func build_for_map(map_size: Vector2i, seed_override: int = -1) -> void:
+	_last_map_size = map_size
 	_ensure_shaders()
 	for c in get_children():
 		c.queue_free()
@@ -339,7 +345,17 @@ func build_for_map(map_size: Vector2i) -> void:
 	_ref_ortho_size = maxf(board_radius * 2.15, 5.5)
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 420805
+	if seed_override >= 0:
+		_session_seed = seed_override
+	else:
+		rng.randomize()
+		_session_seed = rng.randi()
+	rng.seed = _session_seed
+	print("[Ornaments] Built for %dx%d (seed: %d)" % [map_size.x, map_size.y, _session_seed])
+
+	# Rotate the entire 360-deg framing cradle by a 90-deg isometric step + subtle twist
+	var global_rot: float = float(rng.randi_range(0, 3)) * (PI * 0.5) + rng.randf_range(-0.10, 0.10)
+	var var_shift: int = rng.randi_range(0, 2)
 
 	# -------------------------------------------------------------------------
 	# 1. BOLD, AUTHORED 360° ISOMETRIC CLOUD CRADLE (8 lush multi-layered masses)
@@ -372,13 +388,13 @@ func build_for_map(map_size: Vector2i) -> void:
 		{"ang": PI * 1.75, "dist_m": 0.82, "y_m": -0.74, "scale_m": 1.14, "variants": [1, 0, 3],    "tones": [1, 4, 2]},
 	]
 
-	var seed_counter := 1.0
+	var seed_counter := rng.randf_range(1.0, 500.0)
 	for b_idx in range(frame_specs.size()):
 		var spec: Dictionary = frame_specs[b_idx]
-		var base_ang := float(spec["ang"])
-		var dist := board_radius * float(spec["dist_m"])
-		var base_y := board_radius * float(spec["y_m"])
-		var sc_m := float(spec["scale_m"])
+		var base_ang := float(spec["ang"]) + global_rot + rng.randf_range(-0.07, 0.07)
+		var dist := board_radius * float(spec["dist_m"]) * rng.randf_range(0.95, 1.05)
+		var base_y := board_radius * (float(spec["y_m"]) + rng.randf_range(-0.05, 0.05))
+		var sc_m := float(spec["scale_m"]) * rng.randf_range(0.92, 1.08)
 		var variants: Array = spec["variants"]
 		var tones: Array = spec["tones"]
 
@@ -393,8 +409,15 @@ func build_for_map(map_size: Vector2i) -> void:
 		# multi-tone illustrated formation rather than drifting apart into stray clumps!
 		for l_idx in range(variants.size()):
 			seed_counter += 2.13
-			var v: int = int(variants[l_idx])
-			var tone_pair := _cloud_tone(int(tones[l_idx]))
+			var raw_v: int = int(variants[l_idx])
+			var v: int = 3 if raw_v == 3 else (raw_v + var_shift) % 3
+			var t_id: int = int(tones[l_idx])
+			if rng.randf() < 0.28:
+				if t_id == 0: t_id = 2
+				elif t_id == 2: t_id = 0
+				elif t_id == 3: t_id = 4
+				elif t_id == 4: t_id = 3
+			var tone_pair := _cloud_tone(t_id)
 			var aspect: float = 2.05 if v == 1 else (1.55 if v == 3 else 1.82)
 
 			var w_mult: float
@@ -446,11 +469,11 @@ func build_for_map(map_size: Vector2i) -> void:
 	]
 
 	for f_spec in floater_specs:
-		var fw: float = board_radius * float(f_spec["w_m"])
+		var fw: float = board_radius * float(f_spec["w_m"]) * rng.randf_range(0.90, 1.10)
 		var f_aspect := 1.60
 		var fh := fw / f_aspect
-		var fy := board_radius * float(f_spec["y_m"])
-		var f_seed := float(f_spec["seed"])
+		var fy := board_radius * (float(f_spec["y_m"]) + rng.randf_range(-0.05, 0.05))
+		var f_seed := float(f_spec["seed"]) + rng.randf_range(0.0, 200.0)
 		var f_tone := _cloud_tone(int(f_spec["tone"]))
 
 		var cloud_holder := Node3D.new()
@@ -466,8 +489,8 @@ func build_for_map(map_size: Vector2i) -> void:
 			"span": board_radius * 1.50,
 			"z_off": board_radius * float(f_spec["z_frac"]),
 			"base_y": fy,
-			"speed": float(f_spec["speed"]),
-			"progress": float(f_spec["phase"]),
+			"speed": float(f_spec["speed"]) * (1.0 if rng.randf() < 0.5 else -1.0),
+			"progress": rng.randf(),
 			"bob_amp": board_radius * 0.012,
 		})
 
@@ -555,10 +578,10 @@ func build_for_map(map_size: Vector2i) -> void:
 
 	for o_idx in range(outer_specs.size()):
 		var spec: Dictionary = outer_specs[o_idx]
-		var base_ang := float(spec["ang"])
-		var dist := board_radius * float(spec["dist_m"])
-		var base_y := board_radius * float(spec["y_m"])
-		var sc_m := float(spec["scale_m"])
+		var base_ang := float(spec["ang"]) + global_rot + rng.randf_range(-0.08, 0.08)
+		var dist := board_radius * float(spec["dist_m"]) * rng.randf_range(0.94, 1.06)
+		var base_y := board_radius * (float(spec["y_m"]) + rng.randf_range(-0.06, 0.06))
+		var sc_m := float(spec["scale_m"]) * rng.randf_range(0.92, 1.08)
 		var variants: Array = spec["variants"]
 		var tones: Array = spec["tones"]
 
@@ -571,8 +594,15 @@ func build_for_map(map_size: Vector2i) -> void:
 
 		for l_idx in range(variants.size()):
 			seed_counter += 2.39
-			var v: int = int(variants[l_idx])
-			var tone_pair := _cloud_tone(int(tones[l_idx]))
+			var raw_v: int = int(variants[l_idx])
+			var v: int = 3 if raw_v == 3 else (raw_v + var_shift) % 3
+			var t_id: int = int(tones[l_idx])
+			if rng.randf() < 0.28:
+				if t_id == 0: t_id = 2
+				elif t_id == 2: t_id = 0
+				elif t_id == 3: t_id = 4
+				elif t_id == 4: t_id = 3
+			var tone_pair := _cloud_tone(t_id)
 			var aspect: float = 2.05 if v == 1 else (1.55 if v == 3 else 1.82)
 
 			var w_mult: float
@@ -628,8 +658,8 @@ func build_for_map(map_size: Vector2i) -> void:
 			"span": board_radius * 2.45,
 			"z_off": board_radius * float(of_spec["z_frac"]),
 			"base_y": board_radius * float(of_spec["y_m"]),
-			"speed": float(of_spec["speed"]),
-			"progress": float(of_spec["phase"]),
+			"speed": float(of_spec["speed"]) * (1.0 if rng.randf() < 0.5 else -1.0),
+			"progress": rng.randf(),
 			"bob_amp": board_radius * 0.015,
 		})
 	_update_floaters(0.0)
