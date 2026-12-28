@@ -84,8 +84,10 @@ func _on_server_event(event_type: String, data: Dictionary) -> void:
 
 	ConsoleManager.console_update_received.emit(data)
 	CommandProcessor.process_rfc_event(event_type, data)
+	SoundManager.play_event(event_type, data)
 
 func _on_game_over(winner: String) -> void:
+	SoundManager.trigger_game_over()
 	start_button.text = "Winner: %s" % winner
 	start_button.tooltip_text = "Game over — winning team: %s" % winner
 	start_button.disabled = true
@@ -122,7 +124,8 @@ func _input(event: InputEvent) -> void:
 		var control_at_pos := get_viewport().gui_get_hovered_control()
 		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _hovered_cell != null:
 			if control_at_pos == null or control_at_pos == post_processing:
-				_handle_frame_cell_click(_hovered_cell)
+				if _handle_frame_cell_click(_hovered_cell):
+					SoundManager.play_ui_click()
 		if control_at_pos != null:
 			return
 
@@ -398,6 +401,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_F12:
 		_capture_frame()
+	elif event.keycode == KEY_F11:
+		SoundManager.toggle_recording()
 	elif event.keycode == KEY_C:
 		if event.shift_pressed:
 			ColorManager.prev_palette()
@@ -412,6 +417,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		ColorManager.set_auto_cycle(not ColorManager.auto_cycle_enabled)
 	elif event.keycode == KEY_F:
 		_cycle_follow_mode(-1 if event.shift_pressed else 1)
+	elif event.keycode == KEY_M:
+		SoundManager.toggle_mute()
 	elif event.keycode == KEY_O:
 		if event.shift_pressed:
 			if _ornament_layer and _ornament_layer.has_method("reroll_seed"):
@@ -496,6 +503,7 @@ func _process(delta: float) -> void:
 	_update_camera_follow()
 	_update_board_halftone_pitch()
 	_revalidate_3d_hover_on_camera_move()
+	_sync_soundscape_level()
 
 func _revalidate_3d_hover_on_camera_move() -> void:
 	if not game_sub_viewport:
@@ -607,3 +615,10 @@ func set_ornaments_enabled(enabled: bool) -> void:
 	if _ornament_layer:
 		_ornament_layer.visible = _ornaments_enabled
 	print("[Ornaments] ", "Enabled" if _ornaments_enabled else "Disabled")
+
+func _sync_soundscape_level() -> void:
+	var max_lvl := 1
+	for p in GameData.players.values():
+		if p.level > max_lvl:
+			max_lvl = p.level
+	SoundManager.set_leading_level(max_lvl)
