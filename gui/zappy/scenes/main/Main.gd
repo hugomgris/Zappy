@@ -24,6 +24,7 @@ var _tooltips_enabled: bool = true
 var _game_paused: bool = false
 var _time_cell: FrameCellController = null
 var _follow_mode: String = "" # "" = off, "__LEADER__" = overall leader, or team name
+var _last_cam_xform := Transform3D.IDENTITY
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -490,6 +491,26 @@ func _on_palette_changed(palette: Dictionary) -> void:
 func _process(delta: float) -> void:
 	_update_camera_follow()
 	_update_board_halftone_pitch()
+	_revalidate_3d_hover_on_camera_move()
+
+func _revalidate_3d_hover_on_camera_move() -> void:
+	if not game_sub_viewport:
+		return
+	var cam := game_sub_viewport.get_camera_3d()
+	if not cam:
+		return
+	var cur := cam.global_transform
+	if not cur.is_equal_approx(_last_cam_xform):
+		_last_cam_xform = cur
+		if _hovered_tile != null or _hovered_player != null or _hovered_resource != null:
+			var pp_offset := post_processing.global_position
+			var game_offset := Vector2(135, 135)
+			var mouse_local := get_viewport().get_mouse_position() - (pp_offset + game_offset)
+			var board_rect := Rect2(Vector2.ZERO, Vector2(game_sub_viewport.size))
+			if _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(mouse_local):
+				_clear_3d_hover()
+			else:
+				_do_picking_3d(mouse_local)
 
 
 func _update_board_halftone_pitch() -> void:

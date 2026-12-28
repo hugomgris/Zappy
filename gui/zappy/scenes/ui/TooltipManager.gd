@@ -24,6 +24,10 @@ var _player_body: Label
 var _resource_title: Label
 var _resource_body: Label
 
+var _panel_widths: Dictionary = {}
+var _panel_border_mats: Dictionary = {}
+var _show_seq: int = 0
+
 func initialize(tooltips: Control) -> void:
 	_tooltips = tooltips
 
@@ -40,25 +44,28 @@ func _make_bold_font(embolden: float) -> FontVariation:
 	return fv
 
 func _build_panel_layouts() -> void:
-	var tile_nodes := _setup_panel_layout(tile_tooltip, Vector2(240.0, 220.0))
+	var tile_nodes := _setup_panel_layout(tile_tooltip, 240.0)
 	_tile_title = tile_nodes[0]
 	_tile_body = tile_nodes[1]
 
-	var player_nodes := _setup_panel_layout(player_tooltip, Vector2(240.0, 205.0))
+	var player_nodes := _setup_panel_layout(player_tooltip, 240.0)
 	_player_title = player_nodes[0]
 	_player_body = player_nodes[1]
 
-	var res_nodes := _setup_panel_layout(resource_tooltip, Vector2(230.0, 155.0))
+	var res_nodes := _setup_panel_layout(resource_tooltip, 230.0)
 	_resource_title = res_nodes[0]
 	_resource_body = res_nodes[1]
 
 	if egg_tooltip:
 		egg_tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func _setup_panel_layout(panel: Panel, panel_size: Vector2) -> Array:
+func _setup_panel_layout(panel: Panel, min_width: float) -> Array:
+	if not panel:
+		return [null, null]
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.size = panel_size
-	panel.custom_minimum_size = panel_size
+	panel.custom_minimum_size = Vector2(min_width, 0.0)
+	panel.size = Vector2(min_width, 40.0)
+	_panel_widths[panel] = min_width
 
 	for child in panel.get_children():
 		child.queue_free()
@@ -67,16 +74,18 @@ func _setup_panel_layout(panel: Panel, panel_size: Vector2) -> Array:
 	margin.name = "Margin"
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 12)
-	margin.add_theme_constant_override("margin_right", 12)
-	margin.add_theme_constant_override("margin_top", 10)
-	margin.add_theme_constant_override("margin_bottom", 10)
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.name = "VBox"
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title := Label.new()
@@ -91,6 +100,10 @@ func _setup_panel_layout(panel: Panel, panel_size: Vector2) -> Array:
 	var sep := HSeparator.new()
 	sep.name = "Separator"
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sep_style := StyleBoxLine.new()
+	sep_style.thickness = 4
+	sep.add_theme_stylebox_override("separator", sep_style)
+	sep.add_theme_constant_override("separation", 4)
 	vbox.add_child(sep)
 
 	var body := Label.new()
@@ -100,6 +113,7 @@ func _setup_panel_layout(panel: Panel, panel_size: Vector2) -> Array:
 	body.add_theme_font_size_override("font_size", 16)
 	body.add_theme_constant_override("line_spacing", 4)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	vbox.add_child(body)
 
 	return [title, body]
@@ -112,7 +126,8 @@ func show_tile(pos: Vector2i) -> void:
 
 	_tile_title.text = "TILE (%d, %d)" % [data.pos.x, data.pos.y]
 	var lines: Array[String] = []
-	lines.append("Players: %d   Eggs: %d" % [data.player_ids.size(), data.egg_ids.size()])
+	lines.append("Players: %d" % data.player_ids.size())
+	lines.append("Eggs: %d" % data.egg_ids.size())
 
 	var res_lines: Array[String] = []
 	for r in GameConfig.RESOURCE_NAMES:
@@ -145,7 +160,8 @@ func show_player(id: int) -> void:
 		"Team: %s" % data.team,
 		"Level: %d / 8" % data.level,
 		"Pos: (%d, %d)  [%s]" % [data.pos.x, data.pos.y, facing],
-		"Food: %d   Stones: %d" % [food, stones],
+		"Food: %d" % food,
+		"Stones: %d" % stones,
 	]
 	_player_body.text = "\n".join(lines)
 	_show(player_tooltip)
@@ -182,11 +198,60 @@ func _process(delta: float) -> void:
 		_anim_accum = fmod(_anim_accum, anim_step)
 		_track_cursor(_active_panel)
 
+func _fit_panel_to_content(panel: Panel) -> void:
+	var min_w: float = float(_panel_widths.get(panel, 230.0))
+	var margin := panel.get_node_or_null("Margin") as MarginContainer
+	var vbox := margin.get_node_or_null("VBox") as VBoxContainer if margin else null
+	if not margin or not vbox:
+		return
+
+	var title := vbox.get_node_or_null("Title") as Label
+	var sep := vbox.get_node_or_null("Separator") as Control
+	var body := vbox.get_node_or_null("Body") as Label
+
+	var pad_l: int = margin.get_theme_constant("margin_left")
+	var pad_r: int = margin.get_theme_constant("margin_right")
+	var pad_t: int = margin.get_theme_constant("margin_top")
+	var pad_b: int = margin.get_theme_constant("margin_bottom")
+	var inner_w: float = maxf(140.0, min_w - float(pad_l + pad_r))
+
+	var title_h: float = 28.0
+	if title:
+		title.custom_minimum_size = Vector2(inner_w, 0.0)
+		title_h = maxf(title.get_combined_minimum_size().y, 26.0)
+
+	var sep_h: float = 12.0
+	if sep:
+		sep.custom_minimum_size = Vector2(inner_w, 12.0)
+		sep_h = maxf(sep.get_combined_minimum_size().y, 12.0)
+
+	var body_h: float = 48.0
+	if body:
+		body.custom_minimum_size = Vector2(inner_w, 0.0)
+		var line_count: int = maxi(1, body.text.count("\n") + 1)
+		var line_h: float = float(body.get_theme_font_size("font_size")) + float(body.get_theme_constant("line_spacing"))
+		body_h = maxf(body.get_combined_minimum_size().y, float(line_count) * line_h + 6.0)
+
+	var v_sep: float = float(vbox.get_theme_constant("separation")) * 2.0
+	var fitted := Vector2(min_w, pad_t + pad_b + title_h + sep_h + body_h + v_sep + 8.0)
+
+	panel.custom_minimum_size = fitted
+	panel.size = fitted
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 func _show(panel: Panel) -> void:
+	_show_seq += 1
+	var seq := _show_seq
 	_hide_all()
+	_fit_panel_to_content(panel)
 	panel.visible = true
 	_active_panel = panel
 	_anim_accum = 0.0
+	_track_cursor(panel)
+	await get_tree().process_frame
+	if seq != _show_seq or _active_panel != panel or not panel.visible:
+		return
+	_fit_panel_to_content(panel)
 	_track_cursor(panel)
 
 func _hide_all() -> void:
@@ -227,8 +292,14 @@ func _apply_riso_recursive(node: Node, mat_text: Material, mat_border: Material)
 	for child in node.get_children():
 		if child is RichTextLabel or child is Label:
 			child.material = mat_text
-		elif child is MeshInstance2D or child is HSeparator:
+		elif child is MeshInstance2D:
 			child.material = mat_border
+		elif child is HSeparator:
+			child.material = mat_border
+			var sep_style := child.get_theme_stylebox("separator") as StyleBoxLine
+			if sep_style:
+				sep_style.color = Color(1.0, 1.0, 1.0, 1.0)
+				sep_style.thickness = 4
 		_apply_riso_recursive(child, mat_text, mat_border)
 
 func _apply_riso_panel(panel: Panel, bg: Color, border: Color, text_cov: Vector3, mat_direct: Material) -> void:
@@ -244,14 +315,14 @@ func _apply_riso_panel(panel: Panel, bg: Color, border: Color, text_cov: Vector3
 
 	var mat_text := _make_riso_2d_mat(text_cov, 0)
 	var mat_border := _make_riso_2d_mat(Vector3(border.r, border.g, border.b), 0)
+	_panel_border_mats[panel] = mat_border
 	_apply_riso_recursive(panel, mat_text, mat_border)
 
 func _apply_riso_v2() -> void:
 	var mat_direct := _make_riso_2d_mat(Vector3.ONE, 3) # DirectRGB
 	var indigo := Color(0.85, 1.0, 0.0, 1.0)
-	var coral := Color(1.0, 0.0, 0.55, 1.0)
-	_apply_riso_panel(tile_tooltip,     Color(0.0,  0.0, 0.95, 1.0), indigo, Vector3(0.95, 1.0, 0.0), mat_direct)
+	_apply_riso_panel(tile_tooltip,     Color(0.0,  0.0, 0.95, 1.0), indigo,      Vector3(0.95, 1.0, 0.0), mat_direct)
 	var paper_white := Color(0.0, 0.0, 0.0, 1.0)
 	_apply_riso_panel(player_tooltip,   Color(0.85, 1.0, 0.0,  1.0), paper_white, Vector3(0.0,  0.0, 0.0), mat_direct)
-	_apply_riso_panel(resource_tooltip, Color(1.0,  0.0, 0.0,  1.0), indigo, Vector3(0.0,  0.0, 0.0), mat_direct)
-	_apply_riso_panel(egg_tooltip,      Color(1.0,  0.0, 0.55, 1.0), indigo, Vector3(0.0,  0.0, 0.0), mat_direct)
+	_apply_riso_panel(resource_tooltip, Color(1.0,  0.0, 0.0,  1.0), indigo,      Vector3(0.0,  0.0, 0.0), mat_direct)
+	_apply_riso_panel(egg_tooltip,      Color(1.0,  0.0, 0.55, 1.0), indigo,      Vector3(0.0,  0.0, 0.0), mat_direct)
