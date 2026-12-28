@@ -413,7 +413,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.keycode == KEY_F:
 		_cycle_follow_mode(-1 if event.shift_pressed else 1)
 	elif event.keycode == KEY_O:
-		set_ornaments_enabled(not _ornaments_enabled)
+		if event.shift_pressed:
+			if _ornament_layer and _ornament_layer.has_method("reroll_seed"):
+				_ornament_layer.reroll_seed()
+		else:
+			set_ornaments_enabled(not _ornaments_enabled)
 
 func _capture_frame() -> void:
 	await RenderingServer.frame_post_draw
