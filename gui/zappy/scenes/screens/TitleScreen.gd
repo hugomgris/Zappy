@@ -512,6 +512,14 @@ func _build_scene() -> void:
 	vp.add_child(_panel_layer)
 	_build_options_and_about_panels(font_bold, font_med, mat_direct)
 
+	# Top-right Quit [ X ] button on the main title screen
+	var quit_btn := _make_riso_btn("X", font_bold, mat_direct, true)
+	quit_btn.name = "QuitButton"
+	quit_btn.custom_minimum_size = Vector2(44.0, 40.0)
+	quit_btn.position = Vector2(1080.0 - 44.0 - 24.0, 24.0)
+	quit_btn.pressed.connect(func(): get_tree().quit())
+	vp.add_child(quit_btn)
+
 	# Dev Cloud Composer HUD (hidden unless Edit Mode [E] is active)
 	_edit_hud = Label.new()
 	_edit_hud.visible = false
@@ -1701,7 +1709,7 @@ func _build_options_and_about_panels(font_bold: Font, font_med: Font, mat_direct
 	_display_val_btn.custom_minimum_size = Vector2(0.0, 34.0)
 	_display_val_btn.pressed.connect(func():
 		var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_set_fullscreen_pillarboxed(not is_fs)
 		_refresh_options_labels()
 	)
 	dsp_row.add_child(_display_val_btn)
@@ -1819,3 +1827,16 @@ func _apply_panel_presentation() -> void:
 	var h := 215.0 if _active_panel == "options" else 224.0
 	card.size = Vector2(w, h)
 	card.position = Vector2((1080.0 - w) * 0.5, 620.0)
+
+func _set_fullscreen_pillarboxed(enable: bool) -> void:
+	var root := get_tree().root
+	RenderingServer.set_default_clear_color(Color.BLACK if enable else Color(0.06, 0.06, 0.06, 1.0))
+	if enable:
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		root.content_scale_size = Vector2i(1080, 1080)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
