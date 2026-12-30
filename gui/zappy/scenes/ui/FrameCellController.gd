@@ -898,7 +898,7 @@ func _setup_logo_letter_label() -> void:
 	_logo_letter_label = Label.new()
 	_logo_letter_label.name = "LogoLetterLabel"
 	_logo_letter_label.text = "P" if fixed_animation == "P2" else fixed_animation
-	_logo_letter_label.position = Vector2(-90.0, -82.0)
+	_logo_letter_label.position = Vector2(-90.0, -80.0)
 	_logo_letter_label.size = Vector2(180.0, 180.0)
 	_logo_letter_label.pivot_offset = Vector2(90.0, 90.0)
 	_logo_letter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
