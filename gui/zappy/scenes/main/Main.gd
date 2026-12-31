@@ -108,6 +108,8 @@ func _on_world_initialized() -> void:
 		start_button.show()
 
 func _input(event: InputEvent) -> void:
+	if not is_inside_tree() or not game_sub_viewport or not game_sub_viewport.is_inside_tree():
+		return
 	if not (event is InputEventMouse):
 		return
 
@@ -137,6 +139,8 @@ func _input(event: InputEvent) -> void:
 	game_sub_viewport.push_input(local_event)
 
 	if event is InputEventMouseMotion:
+		if _ornament_layer and _ornament_layer.has_method("set_cursor_pos"):
+			_ornament_layer.set_cursor_pos(local_event.position)
 		_do_picking_2d(compositor_pos)
 		var board_rect := Rect2(Vector2.ZERO, Vector2(game_sub_viewport.size))
 		if _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
@@ -499,7 +503,7 @@ func _on_palette_changed(palette: Dictionary) -> void:
 	_shader.set_shader_parameter("ink1_opacity", op.y)
 	_shader.set_shader_parameter("ink2_opacity", op.z)
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	_update_camera_follow()
 	_update_board_halftone_pitch()
 	_revalidate_3d_hover_on_camera_move()

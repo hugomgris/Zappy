@@ -294,6 +294,8 @@ var _ref_ortho_size: float = 18.0
 var _last_zoom_scale: float = -1.0
 var _session_seed: int = 0
 var _last_map_size: Vector2i = Vector2i(10, 10)
+var _cursor_pos: Vector2 = Vector2(-9999.0, -9999.0)
+var _cursor_active: bool = false
 
 func _ensure_shaders() -> void:
 	if _cloud_shader == null:
@@ -800,6 +802,29 @@ func set_dimmed(dimmed: bool) -> void:
 		var mat: ShaderMaterial = sm["mat"]
 		mat.set_shader_parameter("star_cov", (sm["cov"] as Vector3) * mult)
 
+func set_cursor_pos(vp_pos: Vector2) -> void:
+	_cursor_pos = vp_pos
+	_cursor_active = Rect2(Vector2.ZERO, Vector2(810.0, 810.0)).has_point(vp_pos)
+
+func _compute_cursor_push_3d(base_world_pos: Vector3, cur_push: Vector3, dt: float, radius_px: float = 175.0, max_push_px: float = 26.0) -> Vector3:
+	var target_push := Vector3.ZERO
+	if _cursor_active:
+		var vp := get_viewport()
+		var cam := vp.get_camera_3d() if vp else null
+		if cam and not cam.is_position_behind(base_world_pos):
+			var scr := cam.unproject_position(base_world_pos)
+			var diff := scr - _cursor_pos
+			var dist := diff.length()
+			if dist > 0.001 and dist < radius_px:
+				var t := 1.0 - (dist / radius_px)
+				var push_px := (diff / dist) * (t * t * max_push_px)
+				var vp_h := maxf(float(vp.size.y), 1.0)
+				var world_per_px := (cam.size / vp_h) if cam.projection == Camera3D.PROJECTION_ORTHOGONAL else 0.02
+				var cam_right := cam.global_basis.x
+				var cam_up := cam.global_basis.y
+				target_push = (cam_right * push_px.x - cam_up * push_px.y) * world_per_px
+	return cur_push.lerp(target_push, clampf(dt * 8.0, 0.0, 1.0))
+
 func _update_floaters(dt: float) -> void:
 	for f in _floaters:
 		f["progress"] = fposmod(float(f["progress"]) + float(f["speed"]) * dt, 1.0)
@@ -813,7 +838,10 @@ func _update_floaters(dt: float) -> void:
 		var travel := lerpf(-span, span, p)
 		var y := float(f["base_y"]) + sin(_time * 0.40 + p * TAU) * float(f["bob_amp"])
 		var c_node: Node3D = f["cloud"]
-		c_node.position = ctr + axis_a * travel + axis_b * z_off + Vector3(0.0, y, 0.0)
+		var base_pos := ctr + axis_a * travel + axis_b * z_off + Vector3(0.0, y, 0.0)
+		var push: Vector3 = _compute_cursor_push_3d(base_pos, f.get("push", Vector3.ZERO), dt, 150.0, 22.0)
+		f["push"] = push
+		c_node.position = base_pos + push
 
 func _process(delta: float) -> void:
 	if not visible or _frame_banks.is_empty():
@@ -835,7 +863,10 @@ func _process(delta: float) -> void:
 		var ctr: Vector3 = b["center"]
 		var y: float = float(b["base_y"]) + sin(_time * float(b["bob_speed"]) + ph) * float(b["bob_amp"])
 		var n: Node3D = b["node"]
-		n.position = ctr + Vector3(cos(ang) * dist, y, sin(ang) * dist)
+		var base_pos := ctr + Vector3(cos(ang) * dist, y, sin(ang) * dist)
+		var push: Vector3 = _compute_cursor_push_3d(base_pos, b.get("push", Vector3.ZERO), step, 185.0, 26.0)
+		b["push"] = push
+		n.position = base_pos + push
 
 	_update_floaters(step)
 

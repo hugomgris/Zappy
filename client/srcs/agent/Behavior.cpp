@@ -19,14 +19,45 @@ struct RallyTracker {
 	int64_t lastHereSentMs = 0;
 	int64_t lastRallyVisionMs = 0;
 	int64_t passiveIncantUntilMs = 0;
+	int64_t lastForkCustomMs = 0;
+	int64_t lastPingSentMs = 0;
 	bool passiveKoPending = false;
+	bool forceForkNext = false;
 	int childrenSpawned = 0;
+	int hatchPolls = 0;
+	bool prepShared = false;
+	int lastSameLevelPingDir = -1;
+	int64_t lastSameLevelPingMs = 0;
 	std::unordered_set<int> confirmedPeers;
+	struct PeerInfo { int64_t lastSeenMs = 0; int level = 1; };
+	std::unordered_map<int, PeerInfo> activeTeamPeers;
+
+	void prunePeers(int64_t nowMs) {
+		for (auto it = activeTeamPeers.begin(); it != activeTeamPeers.end(); ) {
+			if (nowMs - it->second.lastSeenMs > 20000) it = activeTeamPeers.erase(it);
+			else ++it;
+		}
+	}
+
+	int countActivePeers(int64_t nowMs) {
+		prunePeers(nowMs);
+		return static_cast<int>(activeTeamPeers.size());
+	}
+
+	int countPeersEligibleForWave(int64_t nowMs, int myLevel) {
+		prunePeers(nowMs);
+		int c = 0;
+		// Count peers at my level or within 1 level behind (who can still catch up to my wave)
+		for (const auto& kv : activeTeamPeers) {
+			if (kv.second.level >= myLevel) ++c;
+		}
+		return c;
+	}
 };
 std::unordered_map<const Behavior*, RallyTracker> g_rallyTrackers;
 
 int64_t rallyTimeoutForLevel(int level) {
-	return (level >= 6) ? 40000 : 30000;
+	return (level >= 6) ? 18000 : 14000;
 }
 }
 
@@ -52,35 +83,35 @@ static const std::vector<std::string> STONE_PRIORITY = {
 
 static int foodRallyForLevel(int level) {
     static const int table[7] = {
-        14,
-        20,
-        22,
-        28,
-        30,
-        36,
-        38,
-    };
-    if (level < 1 || level > 7) return 24;
-    return table[level - 1];
-}
-
-static int foodFollowForLevel(int level) {
-    static const int table[7] = {
-        9,
-        10,
         12,
-        15,
         16,
         18,
         20,
+        21,
+        23,
+        24,
     };
     if (level < 1 || level > 7) return 20;
     return table[level - 1];
 }
 
+static int foodFollowForLevel(int level) {
+    static const int table[7] = {
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        13,
+    };
+    if (level < 1 || level > 7) return 12;
+    return table[level - 1];
+}
+
 static int foodSafeForLevel(int level) {
-    if (level >= 6) return 22;
-    if (level >= 4) return 17;
+    if (level >= 6) return 16;
+    if (level >= 4) return 14;
     return 12;
 }
 
@@ -223,6 +254,7 @@ void Behavior::disbandRally(bool wasLeader) {
 		tr.lastLeaderBeaconMs = 0;
 		tr.lastHereSentMs = 0;
 		tr.passiveIncantUntilMs = 0;
+		tr.prepShared = false;
 		tr.confirmedPeers.clear();
 	}
 
@@ -303,6 +335,21 @@ void Behavior::tick(int64_t nowMs) {
 	}
 	if (hasCommandInFlight() || !_sender.idle() || !_deferred.empty()) return;
 
+	{
+		auto& tr = g_rallyTrackers[this];
+		if ((_aiState == AIState::CollectFood || _aiState == AIState::CollectStones) &&
+			(tr.lastPingSentMs == 0 || nowMs - tr.lastPingSentMs > 4500) &&
+			!hasCommandInFlight() && _sender.pendingCount() == 0) {
+			tr.lastPingSentMs = nowMs;
+			_commandInFlight = true;
+			submitCommand(
+				std::string("broadcast ") + "PING:" + _teamName + ":" +
+				std::to_string(tr.selfId) + ":" + std::to_string(_state.player.level),
+				[this](const ServerMessage&) { _commandInFlight = false; });
+			return;
+		}
+	}
+
 	if (nowMs - _lastInventoryRefreshMs > 1500) {
 		_lastInventoryRefreshMs = nowMs;
 		if (!isInventoryStale() && !hasCommandInFlight()) {
@@ -323,10 +370,13 @@ void Behavior::tick(int64_t nowMs) {
 
 	if (isInventoryStale()) { refreshInventory(); return; }
 
-	// Pausing hatch observation to find food does not cancel a server-side egg.
-	if (_forkInProgress && _state.player.food() >= FOOD_SAFE &&
-		(_aiState == AIState::CollectFood || _aiState == AIState::CollectStones))
-		_aiState = AIState::WaitingForHatch;
+	// Poll connect_nbr opportunistically every 600ms so hatched eggs are claimed before starving
+	if (_forkInProgress && !_connectNbrInFlight && _sender.pendingCount() == 0 &&
+		nowMs - _lastHatchPollMs >= 600 &&
+		_aiState != AIState::Incantating && _aiState != AIState::Rallying) {
+		tickWaitingForHatch(nowMs);
+		return;
+	}
 
 	if (_pendingLevelUp && _aiState != AIState::Incantating && !_sender.awaitingIncantation()) {
 		_pendingLevelUp = false;
@@ -530,9 +580,41 @@ void Behavior::tickCollectStones() {
 
 	computeMissingStones();
 
-	if (_stonesNeeded.empty()) {
+	bool coopReady = false;
+	if (!_easyMode && _state.player.level >= 4 && _state.player.level <= 7 && !_stonesNeeded.empty()) {
+		const auto& r = levelReq(_state.player.level).stones;
+		const Inventory& inv = _state.player.inventory;
+		int needTotal = r.linemate + r.deraumere + r.sibur + r.mendiane + r.phiras + r.thystame;
+		int have = std::min(r.linemate, inv.linemate) + std::min(r.deraumere, inv.deraumere) +
+		           std::min(r.sibur, inv.sibur) + std::min(r.mendiane, inv.mendiane) +
+		           std::min(r.phiras, inv.phiras) + std::min(r.thystame, inv.thystame);
+		if (_state.player.level == 7) {
+			if ((inv.thystame >= 1 && have >= 5) || have >= 7) coopReady = true;
+		} else if (have >= std::max(3, needTotal - 2)) {
+			coopReady = true;
+		}
+	}
+
+	if (_stonesNeeded.empty() || coopReady) {
 		const LevelReq& req = levelReq(_state.player.level);
 		if (!_easyMode && req.players > 1) {
+			auto& tr = g_rallyTrackers[this];
+			int totalPeers = tr.countActivePeers(_lastTickMs);
+			int sameOrHigher = tr.countPeersEligibleForWave(_lastTickMs, _state.player.level);
+			bool needsBootstrapFork = _state.forkEnabled && !_forkInProgress && !_forkSent &&
+				_state.player.level >= 2 && _state.player.level <= 7 && totalPeers < 9 &&
+				(tr.forceForkNext || (tr.childrenSpawned < 3 && sameOrHigher < req.players - 1 && totalPeers < 8));
+			if (needsBootstrapFork) {
+				if (_state.player.food() < 15) {
+					_stonesReady = true;
+					_aiState = AIState::CollectFood;
+					return;
+				}
+				tr.forceForkNext = false;
+				_aiState = AIState::Forking;
+				clearNavPlan();
+				return;
+			}
 			if (_state.player.food() < foodRallyForLevel(_state.player.level)) {
 				Logger::info("Behavior: stones ready but food too low (" +
 					std::to_string(_state.player.food()) +
@@ -610,8 +692,17 @@ void Behavior::tickCollectStones() {
 
 	if (tile.localX == std::numeric_limits<int>::max()) {
 		if (_navPlan.empty()) {
-			auto plan = Navigator::explorationStep(_explorationStep);
-			_navPlan.assign(plan.begin(), plan.end());
+			auto& tr = g_rallyTrackers[this];
+			// Flock gently toward same-level teammates 65% of blind exploration steps so packs stay grouped!
+			if (_state.player.level >= 3 && tr.lastSameLevelPingDir > 0 &&
+				(_lastTickMs - tr.lastSameLevelPingMs) < 5500 && (_explorationStep++ % 3 != 0)) {
+				auto plan = Navigator::planApproachDirection(tr.lastSameLevelPingDir, _state.player.orientation);
+				tr.lastSameLevelPingDir = -1;
+				_navPlan.assign(plan.begin(), plan.end());
+			} else {
+				auto plan = Navigator::explorationStep(_explorationStep);
+				_navPlan.assign(plan.begin(), plan.end());
+			}
 			_navTarget.clear();
 		}
 	} else if (_navPlan.empty() || _navTarget != previousTarget) {
@@ -781,21 +872,14 @@ void Behavior::tickIncantating() {
 
 			#define TRY_POSE(stone_name) \
 				if (requirements.stones.stone_name > 0 && \
-					tile.countItem(#stone_name) < requirements.stones.stone_name) { \
-					if (_state.player.inventory.stone_name <= 0) { \
-						Logger::warn("Behavior: missing " #stone_name " in inventory during Incantating, aborting"); \
-						disbandRally(_isLeader); \
-						_stonesPlaced = false; \
-						_incantationReady = false; \
-						_aiState = AIState::CollectStones; \
-						return; \
-					} \
+					tile.countItem(#stone_name) < requirements.stones.stone_name && \
+					_state.player.inventory.stone_name > 0) { \
 					_commandInFlight = true; \
 					submitCommand("pose " #stone_name, [this](const ServerMessage& msg) { \
 						_commandInFlight = false; \
 						if (msg.isOk()) { \
 							_state.player.inventory.stone_name--; \
-							setInventoryStale(); \
+							if (!_state.vision.empty()) _state.vision[0].items.push_back(#stone_name); \
 						} else { \
 							Logger::warn("Behavior: pose " #stone_name " failed (ko), aborting Incantating"); \
 							disbandRally(_isLeader); \
@@ -803,8 +887,8 @@ void Behavior::tickIncantating() {
 							_incantationReady = false; \
 							_aiState = AIState::CollectStones; \
 							setInventoryStale(); \
+							setVisionStale(); \
 						} \
-						setVisionStale(); \
 					}); \
 					return; \
 				}
@@ -987,9 +1071,9 @@ void Behavior::tickRallying(int64_t nowMs) {
 
 	if (!_isLeader) {
 		auto& tr = g_rallyTrackers[this];
-		if (tr.lastLeaderBeaconMs > 0 && nowMs - tr.lastLeaderBeaconMs > 4500 &&
+		if (tr.lastLeaderBeaconMs > 0 && nowMs - tr.lastLeaderBeaconMs > 15000 &&
 			nowMs >= tr.passiveIncantUntilMs) {
-			Logger::warn("Behavior: Rallying — leader beacon silent for 4.5s, disbanding");
+			Logger::warn("Behavior: Rallying — leader beacon silent for 15s, disbanding");
 			disbandRally(false);
 			_aiState = (_state.player.food() < foodSafeForLevel(_state.player.level))
 				? AIState::CollectFood : AIState::CollectStones;
@@ -1016,11 +1100,20 @@ void Behavior::tickRallying(int64_t nowMs) {
 		return;
 	}
 
-	if (nowMs - _rallyingTimeoutMs >= rallyTimeoutForLevel(_state.player.level)) {
-		Logger::warn("Behavior: Rallying timed out");
+	bool lonelyLeaderTimeout = _isLeader && _peerConfirmedCount == 0 && (nowMs - _rallyingTimeoutMs >= 6000);
+	if (lonelyLeaderTimeout || nowMs - _rallyingTimeoutMs >= rallyTimeoutForLevel(_state.player.level)) {
+		Logger::warn("Behavior: Rallying timed out (peers=" + std::to_string(_peerConfirmedCount) + ")");
+		bool hadZeroPeers = (_peerConfirmedCount == 0);
 		bool wasLeader = _isLeader;
 		disbandRally(wasLeader);
-		_aiState = AIState::CollectStones;
+		bool understaffed = (_peerConfirmedCount < levelReq(_state.player.level).players - 1) &&
+		                    (g_rallyTrackers[this].countActivePeers(nowMs) < 9);
+		if (wasLeader && (hadZeroPeers || understaffed) && _state.forkEnabled &&
+			_state.player.level >= 2 && _state.player.level <= 7 &&
+			g_rallyTrackers[this].childrenSpawned < 3) {
+			g_rallyTrackers[this].forceForkNext = true;
+		}
+		_aiState = (_state.player.food() < foodSafeForLevel(_state.player.level)) ? AIState::CollectFood : AIState::CollectStones;
 		return;
 	}
 
@@ -1047,7 +1140,7 @@ void Behavior::tickRallying(int64_t nowMs) {
 			return;
 		}
 		auto& tr = g_rallyTrackers[this];
-		if ((!_hereSent || nowMs - tr.lastHereSentMs >= 2500) && _sender.pendingCount() == 0 && !_commandInFlight) {
+		if ((!_hereSent || nowMs - tr.lastHereSentMs >= 800) && _sender.pendingCount() == 0 && !_commandInFlight) {
 			_hereSent = true;
 			tr.lastHereSentMs = nowMs;
 			_commandInFlight = true;
@@ -1081,7 +1174,12 @@ void Behavior::tickRallying(int64_t nowMs) {
 			Logger::info("All peers confirmed, waiting 500ms grace...");
 		}
 		if (nowMs - _readyForIncantationTime >= 500) {
-			Logger::info("Grace period ended, incantating");
+			Logger::info("Grace period ended, broadcasting PREP lock & incantating");
+			_commandInFlight = true;
+			submitCommand(
+				std::string("broadcast ") + "PREP:" + _teamName + ":" +
+				std::to_string(_state.player.level) + ":" + std::to_string(_leaderNonce),
+				[this](const ServerMessage&) { _commandInFlight = false; });
 			_aiState = AIState::Incantating;
 			_incantationReady = false;
 			_stonesPlaced = false;
@@ -1131,9 +1229,11 @@ void Behavior::tickForking() {
 			Logger::info("Behavior: fork OK - egg laid, entering WaitingForHatch");
 			_lastForkMs       = _lastTickMs;
 			_lastHatchPollMs  = _lastTickMs;
+			g_rallyTrackers[this].lastForkCustomMs = _lastTickMs;
 			_pendingEggCount++;
 			_forkInProgress   = true;
-			_aiState          = AIState::WaitingForHatch;
+			g_rallyTrackers[this].hatchPolls = 0;
+			_aiState          = AIState::CollectStones;
 		} else {
 			Logger::warn("Behavior: fork KO - back to CollectStones");
 			_forkInProgress = false;
@@ -1155,7 +1255,7 @@ void Behavior::tickWaitingForHatch(int64_t nowMs) {
 	// Polling cadence is an I/O budget, not an estimate of game-time progress.
 	// Without a player clock/t query, a pause or slow hatch has no safe deadline.
 
-	if (nowMs - _lastHatchPollMs < _hatchPollIntervalMs)
+	if (nowMs - _lastHatchPollMs < 600)
 		return;
 
 	_lastHatchPollMs = nowMs;
@@ -1177,11 +1277,21 @@ void Behavior::tickWaitingForHatch(int64_t nowMs) {
 
 		// Slots are team-wide. A positive count permits an attempt; it does not
 		// prove this particular egg hatched, reserve a slot, or confirm login.
-		if (slots > 0 && spawnChildClient()) {
-			g_rallyTrackers[this].childrenSpawned++;
+		auto& tr = g_rallyTrackers[this];
+		if (slots > 0 && tr.countActivePeers(_lastTickMs) < 9 && spawnChildClient()) {
+			tr.childrenSpawned++;
+			tr.hatchPolls = 0;
 			_pendingEggCount = std::max(0, _pendingEggCount - 1);
 			_forkInProgress = false;
-			_aiState = AIState::CollectStones;
+			if (_aiState == AIState::WaitingForHatch)
+				_aiState = AIState::CollectStones;
+		} else if (++tr.hatchPolls >= 40) {
+			Logger::warn("Behavior: hatch poll cap reached — clearing pending fork");
+			tr.hatchPolls = 0;
+			_pendingEggCount = std::max(0, _pendingEggCount - 1);
+			_forkInProgress = false;
+			if (_aiState == AIState::WaitingForHatch)
+				_aiState = AIState::CollectStones;
 		}
 	});
 }
@@ -1248,7 +1358,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 				return; // Locked in active incantation on current tile
 			}
 			if (otherNonce != 0 && tr.followedLeaderNonce != 0 && otherNonce != tr.followedLeaderNonce) {
-				bool leaderStillFresh = (tr.lastLeaderBeaconMs > 0 && (_lastTickMs - tr.lastLeaderBeaconMs) <= 2000);
+				bool leaderStillFresh = (tr.lastLeaderBeaconMs > 0 && (_lastTickMs - tr.lastLeaderBeaconMs) <= 6000);
 				if (_aiState == AIState::Rallying && _broadcastDirection == 0 && direction != 0 && leaderStillFresh) {
 					return; // Stay on active leader's tile while leader places stones, but release if leader went silent!
 				}
@@ -1274,6 +1384,7 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 			_sender.abandonSpatialCommands();
 			_commandInFlight = false;
 			clearNavPlan();
+			if (_broadcastDirection != 0) _hereSent = false;
 			_broadcastDirection = direction;
 			_isMovingToRally = false;
 			_isRallying = false;
@@ -1350,7 +1461,51 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 		return;
 	}
 
+	if (text.rfind("PING:", 0) == 0) {
+		std::string rest = text.substr(5);
+		size_t c1 = rest.find(':');
+		if (c1 == std::string::npos) return;
+		std::string team = rest.substr(0, c1);
+		if (team != _teamName) return;
+		std::string afterTeam = rest.substr(c1 + 1);
+		size_t c2 = afterTeam.find(':');
+		std::string idStr = (c2 == std::string::npos) ? afterTeam : afterTeam.substr(0, c2);
+		int peerLvl = 1;
+		if (c2 != std::string::npos) {
+			if (auto pl = parseInt(afterTeam.substr(c2 + 1), 1, 8)) peerLvl = *pl;
+		}
+		if (auto pid = parseInt(idStr, 0)) {
+			auto& tr = g_rallyTrackers[this];
+			if (*pid != 0 && *pid != tr.selfId) {
+				tr.activeTeamPeers[*pid] = { _lastTickMs, peerLvl };
+				if (peerLvl == _state.player.level && direction > 0) {
+					tr.lastSameLevelPingDir = direction;
+					tr.lastSameLevelPingMs = _lastTickMs;
+				}
+			}
+		}
+		return;
+	}
+
 	if (text.rfind("HERE:", 0) == 0) {
+		// Record teammate census + level from HERE: for everyone BEFORE filtering to tile leader!
+		{
+			std::string r0 = text.substr(5);
+			size_t p1 = r0.find(':');
+			if (p1 != std::string::npos && r0.substr(0, p1) == _teamName) {
+				std::string afterT = r0.substr(p1 + 1);
+				size_t p2 = afterT.find(':');
+				int hLvl = 1;
+				if (auto pl = parseInt((p2 == std::string::npos) ? afterT : afterT.substr(0, p2), 1, 8)) hLvl = *pl;
+				size_t lastCol = r0.rfind(':');
+				if (lastCol != std::string::npos && lastCol > p1) {
+					if (auto sid = parseInt(r0.substr(lastCol + 1), 0)) {
+						auto& tr = g_rallyTrackers[this];
+						if (*sid != 0 && *sid != tr.selfId) tr.activeTeamPeers[*sid] = { _lastTickMs, hLvl };
+					}
+				}
+			}
+		}
 		if (direction != 0 || !_isLeader || _aiState == AIState::Incantating) return;
 
 		std::string rest = text.substr(5);
@@ -1377,6 +1532,9 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 			}
 		}
 
+		if (team == _teamName && senderId != 0 && senderId != g_rallyTrackers[this].selfId) {
+			g_rallyTrackers[this].activeTeamPeers[senderId] = { _lastTickMs, level };
+		}
 		if (team != _teamName || level != _state.player.level) return;
 		if (targetNonce != 0 && _leaderNonce != 0 && targetNonce != _leaderNonce) return;
 
@@ -1398,6 +1556,47 @@ void Behavior::onBroadcast(const ServerMessage& msg) {
 			Logger::info("Behavior: all peers confirmed → Rallying");
 			_aiState = AIState::Rallying;
 			_isRallying = false;
+		}
+		return;
+	}
+
+	if (text.rfind("PREP:", 0) == 0) {
+		if (_isLeader || direction != 0) return;
+		std::string rest = text.substr(5);
+		size_t c1 = rest.find(':');
+		if (c1 == std::string::npos) return;
+		std::string team = rest.substr(0, c1);
+		std::string afterTeam = rest.substr(c1 + 1);
+		size_t c2 = afterTeam.find(':');
+		std::string lvlStr = (c2 == std::string::npos) ? afterTeam : afterTeam.substr(0, c2);
+		auto pl = parseInt(lvlStr, 1, 8);
+		if (!pl || team != _teamName || *pl != _state.player.level) return;
+
+		auto& tr = g_rallyTrackers[this];
+		tr.lastLeaderBeaconMs = _lastTickMs;
+		tr.passiveIncantUntilMs = _lastTickMs + 5500;
+		clearNavPlan();
+
+		// Contribute needed stones from follower's pocket onto the ritual tile (crucial for L7->8!)
+		if (!tr.prepShared && _state.player.level >= 4) {
+			tr.prepShared = true;
+			const auto& req = levelReq(_state.player.level);
+			#define SHARE_STONE(sname, cap) \
+				if (req.stones.sname > 0 && _state.player.inventory.sname > 0) { \
+					int nDrop = std::min(cap, _state.player.inventory.sname); \
+					for (int k = 0; k < nDrop; ++k) { \
+						submitCommand("pose " #sname, [this](const ServerMessage& m) { \
+							if (m.isOk()) { _state.player.inventory.sname--; } \
+						}); \
+					} \
+				}
+			SHARE_STONE(thystame, 1)
+			SHARE_STONE(phiras, 1)
+			SHARE_STONE(mendiane, 1)
+			SHARE_STONE(sibur, 1)
+			SHARE_STONE(deraumere, 1)
+			SHARE_STONE(linemate, 1)
+			#undef SHARE_STONE
 		}
 		return;
 	}
@@ -1483,14 +1682,22 @@ VisionTile Behavior::getNearestTileWithNeededResource() {
 }
 
 bool Behavior::shouldFork() const {
-	if (_state.player.level < 3)						return false;
-	if (_state.player.level >= 6)						return false;
-	if (g_rallyTrackers[this].childrenSpawned >= 1)		return false;
-	if (_state.player.food() < FOOD_FORK)				return false;
+	if (_state.player.level < 2)						return false;
+	if (_state.player.level >= 8)						return false;
+	auto& tr = g_rallyTrackers[this];
+	if (tr.lastPingSentMs == 0 || (_lastTickMs - tr.lastPingSentMs < 1500 && tr.activeTeamPeers.empty())) return false;
+	int totalPeers = tr.countActivePeers(_lastTickMs);
+	// Hard ceiling: 9 active teammates + self = 10 total players per team (enough for a 2nd wave to catch up to L6!)
+	if (totalPeers >= 9)								return false;
+	int sameOrHigher = tr.countPeersEligibleForWave(_lastTickMs, _state.player.level);
+	if (totalPeers >= 7 && sameOrHigher >= 5)			return false;
+	int maxKids = (totalPeers < 5) ? 2 : ((sameOrHigher < 5) ? 3 : 1);
+	if (tr.childrenSpawned >= maxKids)					return false;
+	if (_state.player.food() < 15)						return false;
 	if (!_state.forkEnabled)							return false;
 	if (_pendingEggCount >= MAX_PENDING_EGGS)			return false;
 	if (_forkInProgress || _forkSent)					return false;
-	if (_lastTickMs - _lastForkMs < FORK_COOLDOWN_MS)	return false; 
+	if (tr.lastForkCustomMs > 0 && _lastTickMs - tr.lastForkCustomMs < 3500)	return false; 
 
 	if (_aiState == AIState::Leading ||
 		_aiState == AIState::ClaimingLeader ||

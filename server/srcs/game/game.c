@@ -2732,7 +2732,7 @@ static int m_game_spawn_resources(void* data, void* arg)
 
     for (i = 0; i < batch; i++)
     {
-        idx = (m_ctx.next_idx + i) % MAP_SZ;
+        idx = rand() % MAP_SZ;
         x = idx % W;
         y = idx / W;
         T = MAP(x, y);

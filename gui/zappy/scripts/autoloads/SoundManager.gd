@@ -391,8 +391,16 @@ func _bake_chimes() -> void:
 		_synth_soft_knock(260.0, 390.0, 0.14, 0.14),
 	]
 	_chime_banks["eht"] = [
-		_synth_fm_bell(587.33, 2.0, 0.8, 0.26, 0.14),
-		_synth_fm_bell(739.99, 2.0, 0.8, 0.26, 0.13),
+		_synth_arpeggio([587.33, 739.99, 880.00], 0.045, 0.34, 0.14),
+		_synth_arpeggio([659.25, 880.00, 1174.66], 0.045, 0.34, 0.13),
+	]
+	_chime_banks["ebo"] = [
+		_synth_arpeggio([440.00, 587.33], 0.05, 0.28, 0.14),
+	]
+	# Unclaimed / dead egg (edi): soft descending hollow sigh
+	_chime_banks["edi"] = [
+		_synth_arpeggio([293.66, 220.00], 0.085, 0.30, 0.12),
+		_synth_arpeggio([329.63, 246.94], 0.085, 0.30, 0.12),
 	]
 	# Expulse (pex): soft muted wood knock
 	_chime_banks["pex"] = [
@@ -526,7 +534,7 @@ func play_event(event_type: String, data: Dictionary = {}) -> void:
 	if _game_ended or not _chime_banks.has(event_type):
 		return
 	var now := Time.get_ticks_msec()
-	var is_priority := event_type in ["plv", "pic", "pie"]
+	var is_priority := event_type in ["plv", "pic", "pie", "eht", "ebo", "edi"]
 	if not is_priority and (now - _last_any_chime_ms) < GLOBAL_CHIME_COOLDOWN_MS:
 		return
 
