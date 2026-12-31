@@ -26,6 +26,9 @@ uniform int shade_steps : hint_range(0, 8) = 0;
 // Invert the SDR SubViewport's linear->sRGB output transform so exact
 // coverage values [0..1] arrive intact at the press shader.
 vec3 srgb_to_linear(vec3 c) {
+	if (OUTPUT_IS_SRGB) {
+		return c;
+	}
 	return mix(
 		pow((c + vec3(0.055)) / 1.055, vec3(2.4)),
 		c / 12.92,

@@ -24,6 +24,9 @@ float hash12(vec2 p) {
 }
 
 vec3 srgb_to_linear(vec3 c) {
+	if (OUTPUT_IS_SRGB) {
+		return c;
+	}
 	vec3 lo = c / 12.92;
 	vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
 	return mix(lo, hi, greaterThanEqual(c, vec3(0.04045)));
@@ -196,6 +199,9 @@ uniform float board_radius = 10.0;
 varying vec3 v_world_pos;
 
 vec3 srgb_to_linear(vec3 c) {
+	if (OUTPUT_IS_SRGB) {
+		return c;
+	}
 	vec3 lo = c / 12.92;
 	vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
 	return mix(lo, hi, greaterThanEqual(c, vec3(0.04045)));

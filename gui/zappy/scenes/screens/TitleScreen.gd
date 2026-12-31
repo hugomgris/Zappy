@@ -246,6 +246,10 @@ var _status_text: String = ""
 var _hover_hint: String = ""
 
 func _ready() -> void:
+	var _boot_root := get_tree().root
+	_boot_root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	_boot_root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	_boot_root.content_scale_size = Vector2i(1080, 1080)
 	_build_scene()
 
 	ColorManager.palette_changed.connect(_on_palette_changed)
@@ -1838,5 +1842,6 @@ func _set_fullscreen_pillarboxed(enable: bool) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-		root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
-		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		root.content_scale_size = Vector2i(1080, 1080)

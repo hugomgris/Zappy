@@ -497,6 +497,7 @@ uniform vec3 star_cov = vec3(0.0, 0.0, 0.95);
 uniform int star_kind = 0;
 
 vec3 srgb_to_linear(vec3 c) {
+	if (OUTPUT_IS_SRGB) { return c; }
 	vec3 lo = c / 12.92;
 	vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
 	return mix(lo, hi, greaterThanEqual(c, vec3(0.04045)));

@@ -38,7 +38,7 @@ build() {
   echo "=== build client ===";  w make -C client || return 1
 }
 
-down() { w pkill -f 'zappy -p' >/dev/null 2>&1; w pkill -x client >/dev/null 2>&1; wsl pkill -f 'bin/gfx' >/dev/null 2>&1; return 0; }
+down() { w pkill -f 'zappy -p' >/dev/null 2>&1; w pkill -x client >/dev/null 2>&1; wsl pkill -f 'bin/gfx|/tmp/zappy_gfx' >/dev/null 2>&1; return 0; }
 
 wait_port() {   # up to 120 s
   for _ in $(seq 1 60); do
@@ -60,7 +60,7 @@ gfx() {
   local bin="$WIN_ROOT/bin/gfx"
   [ -f "$bin" ] || { echo "Exported Linux binary not found: $bin"; return 1; }
   local wsl_bin="/mnt/c${bin#/c}"
-  wsl -e "$wsl_bin" --display-driver x11 --audio-driver Dummy &
+  wsl -e bash -lc "cp '$wsl_bin' /tmp/zappy_gfx && chmod +x /tmp/zappy_gfx && LIBGL_ALWAYS_SOFTWARE=1 PULSE_SERVER=unix:/mnt/wslg/PulseServer DISPLAY=\${DISPLAY:-:0} /tmp/zappy_gfx --rendering-driver opengl3 --display-driver x11 --resolution 860x860 --position 80,40" &
 }
 
 cmd=$1; shift
