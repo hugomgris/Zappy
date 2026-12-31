@@ -21,12 +21,30 @@ var _color_drawer: Control = null
 var _ornament_layer: Node3D = null
 var _ornaments_enabled: bool = true
 var _tooltips_enabled: bool = true
+const TITLE_SCENE: String = "res://scenes/screens/TitleScreen.tscn"
+const RISO_2D_SHADER: Shader = preload("res://addons/riso_v2/riso_v2_2d.gdshader")
+const PAUSE_COV_INK    := Vector3(0.75, 0.80, 0.0)
+const PAUSE_COV_ACCENT := Vector3(0.15, 0.0,  0.95)
+const PAUSE_COV_HOVER  := Vector3(1.0,  0.0,  0.60)
+
 var _game_paused: bool = false
+var _game_is_over: bool = false
+var _server_clock_started: bool = false
+var _server_paused_by_us: bool = false
+var _pause_layer: Control = null
+var _pause_card: PanelContainer = null
+var _pause_pal_lbl: Label = null
+var _pause_audio_btn: Button = null
+var _pause_display_btn: Button = null
 var _time_cell: FrameCellController = null
 var _follow_mode: String = "" # "" = off, "__LEADER__" = overall leader, or team name
 var _last_cam_xform := Transform3D.IDENTITY
 
 func _ready() -> void:
+	var _boot_root := get_tree().root
+	_boot_root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	_boot_root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	_boot_root.content_scale_size = Vector2i(1080, 1080)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	
 	TooltipManager.initialize($PostProcessing/Compositor/Tooltips)
@@ -42,19 +60,26 @@ func _ready() -> void:
 	_setup_color_drawer()
 	_setup_ornament_layer()
 	_setup_time_cell()
+	_setup_pause_menu()
 	if _camera_rig and _camera_rig.has_signal("follow_interrupted"):
 		_camera_rig.follow_interrupted.connect(func(): set_follow_mode(""))
 	_on_palette_changed(ColorManager.get_palette())
 	_on_misreg_scale_changed(ColorManager.get_misreg_scale())
 	_style_start_button_riso_v2()
+	if start_button and not start_button.pressed.is_connected(_on_start_button_pressed):
+		start_button.pressed.connect(_on_start_button_pressed)
+
+	if not CommandProcessor.game_over.is_connected(_on_game_over):
+		CommandProcessor.game_over.connect(_on_game_over)
 
 	if AppState.use_mock:
 		GameData.using_mock = true
+		MockServer.process_mode = Node.PROCESS_MODE_INHERIT
 		MockServer.build_mock_initial_game_state()
 		MockServer.start()
 		GameData.world_initialized.emit()
 	else:
-		CommandProcessor.game_over.connect(_on_game_over)
+		GameData.using_mock = false
 		if not ServerConnectionManager.raw_message_received.is_connected(ProtocolParser.handle):
 			ServerConnectionManager.raw_message_received.connect(ProtocolParser.handle)
 		if not ServerConnectionManager.connection_established.is_connected(_on_server_connection_established):
@@ -79,14 +104,19 @@ func _on_snapshot_ready() -> void:
 	GameData.world_initialized.emit()
 
 func _on_server_event(event_type: String, data: Dictionary) -> void:
-	if start_button.visible and start_button.text == "Waiting..." and event_type in CLOCK_ACTIVE_EVENTS:
-		start_button.hide()   # clock-driven events are flowing: the server is running
+	if event_type in CLOCK_ACTIVE_EVENTS:
+		_server_clock_started = true
+		if start_button.visible and (start_button.text == "Waiting..." or start_button.text == "START"):
+			start_button.hide()   # clock-driven events are flowing: the server is running
 
 	ConsoleManager.console_update_received.emit(data)
 	CommandProcessor.process_rfc_event(event_type, data)
 	SoundManager.play_event(event_type, data)
 
 func _on_game_over(winner: String) -> void:
+	_game_is_over = true
+	if _game_paused:
+		set_game_paused(false)
 	SoundManager.trigger_game_over()
 	start_button.text = "Winner: %s" % winner
 	start_button.tooltip_text = "Game over — winning team: %s" % winner
@@ -98,14 +128,17 @@ func _on_world_initialized() -> void:
 	if _ornament_layer and _ornament_layer.has_method("build_for_map"):
 		_ornament_layer.build_for_map(GameData.map_size)
 	if not AppState.use_mock:
-		# The GUI does NOT launch any process (security tools flag a game binary that spawns a
-		# shell/wsl, and the old code only worked on one machine). The server starts paused:
-		# start its clock from the server side (server/run.sh). This button is only an indicator
-		# and hides itself on the first server event, which means the game is running.
-		start_button.text = "Waiting..."
-		start_button.tooltip_text = "The server is paused. Start it from the server terminal: server/run.sh"
-		start_button.disabled = true
-		start_button.show()
+		if _can_signal_local_server():
+			start_button.text = "START"
+			start_button.tooltip_text = "Click (or press SPACE) to send SIGUSR1 and start the server clock"
+			start_button.disabled = false
+			start_button.focus_mode = Control.FOCUS_NONE
+			start_button.show()
+		else:
+			start_button.text = "Waiting..."
+			start_button.tooltip_text = "The server is paused. Start it from the server terminal: ./run_scripts_windows/zappy.sh start"
+			start_button.disabled = true
+			start_button.show()
 
 func _input(event: InputEvent) -> void:
 	if not is_inside_tree() or not game_sub_viewport or not game_sub_viewport.is_inside_tree():
@@ -122,28 +155,42 @@ func _input(event: InputEvent) -> void:
 		)
 	)
 
-	if event is InputEventMouseButton and not is_scroll:
-		var control_at_pos := get_viewport().gui_get_hovered_control()
-		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _hovered_cell != null:
-			if control_at_pos == null or control_at_pos == post_processing:
-				if _handle_frame_cell_click(_hovered_cell):
-					SoundManager.play_ui_click()
-		if control_at_pos != null:
-			return
-
 	var pp_offset := post_processing.global_position
 	var compositor_pos: Vector2 = event.position - pp_offset
+
+	if event is InputEventMouseButton and not is_scroll:
+		var root_hovered := get_viewport().gui_get_hovered_control()
+		# If a HUD overlay control (e.g. ColorDrawerOverlay swatch) is hovered, let root GUI handle it
+		if root_hovered != null and root_hovered != post_processing:
+			return
+		# Check if an actual interactive Control inside Compositor (drawer button/slider or Pause Menu) is hovered
+		var comp_hovered := compositor.gui_get_hovered_control() if compositor else null
+		if comp_hovered != null:
+			return
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if _hovered_cell != null:
+				if _handle_frame_cell_click(_hovered_cell):
+					SoundManager.play_ui_click()
+				return
+			if _pause_layer and _pause_layer.visible:
+				var board_rect_comp := Rect2(Vector2(135, 135), Vector2(810, 810))
+				if board_rect_comp.has_point(compositor_pos):
+					SoundManager.play_ui_click()
+					set_game_paused(false)
+					return
+
 	var game_offset := Vector2(135, 135)
 	var local_event := event.xformed_by(Transform2D(0, -(pp_offset + game_offset)))
 
-	game_sub_viewport.push_input(local_event)
+	if not (_pause_layer and _pause_layer.visible):
+		game_sub_viewport.push_input(local_event)
 
 	if event is InputEventMouseMotion:
 		if _ornament_layer and _ornament_layer.has_method("set_cursor_pos"):
 			_ornament_layer.set_cursor_pos(local_event.position)
 		_do_picking_2d(compositor_pos)
 		var board_rect := Rect2(Vector2.ZERO, Vector2(game_sub_viewport.size))
-		if _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
+		if (_pause_layer and _pause_layer.visible) or _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
 			_clear_3d_hover()
 		else:
 			_do_picking_3d(local_event.position)
@@ -207,7 +254,13 @@ func set_tooltips_enabled(enabled: bool) -> void:
 	print("[Tooltips] ", "Enabled" if _tooltips_enabled else "Disabled")
 
 func set_game_paused(paused: bool) -> void:
+	if _game_paused == paused:
+		return
+	if paused and _game_is_over:
+		return
 	_game_paused = paused
+	_sync_server_sigusr1(_game_paused)
+
 	var mode := Node.PROCESS_MODE_DISABLED if _game_paused else Node.PROCESS_MODE_INHERIT
 	if AppState.use_mock and MockServer:
 		MockServer.process_mode = mode
@@ -219,6 +272,11 @@ func set_game_paused(paused: bool) -> void:
 		pm.process_mode = mode
 	if _time_cell:
 		_time_cell.sync_pause_state(_game_paused)
+	if _pause_layer:
+		_pause_layer.visible = _game_paused
+		if _game_paused:
+			_clear_3d_hover()
+			_refresh_pause_menu_labels()
 	print("[Game] ", "Paused" if _game_paused else "Resumed")
 
 func _setup_time_cell() -> void:
@@ -394,6 +452,10 @@ func _on_time_value_changed(value: int) -> void:
 		ServerConnectionManager.send_time_change_request(value)
 
 func _exit_tree() -> void:
+	if _server_paused_by_us:
+		_sync_server_sigusr1(false)
+	if CommandProcessor.game_over.is_connected(_on_game_over):
+		CommandProcessor.game_over.disconnect(_on_game_over)
 	if ServerConnectionManager.raw_message_received.is_connected(ProtocolParser.handle):
 		ServerConnectionManager.raw_message_received.disconnect(ProtocolParser.handle)
 	if ProtocolParser.event_received.is_connected(_on_server_event):
@@ -415,8 +477,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.keycode == KEY_T:
 		set_tooltips_enabled(not _tooltips_enabled)
 	elif event.keycode == KEY_SPACE:
-		set_game_paused(not _game_paused)
+		if start_button and start_button.visible and not start_button.disabled and start_button.text == "START":
+			_on_start_button_pressed()
+		else:
+			set_game_paused(not _game_paused)
 		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_ESCAPE:
+		if _game_paused:
+			set_game_paused(false)
+			get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_P:
 		ColorManager.set_auto_cycle(not ColorManager.auto_cycle_enabled)
 	elif event.keycode == KEY_F:
@@ -554,6 +623,9 @@ func _handle_frame_cell_click(cell: FrameCellController) -> bool:
 		var pm := get_node_or_null("PlayerManager")
 		var team_name: String = pm.get_team_name_for_mascot(cell.fixed_animation) if pm and pm.has_method("get_team_name_for_mascot") else ""
 		if team_name.is_empty():
+			if cell.fixed_animation == "Plusy":
+				set_game_paused(not _game_paused)
+				return true
 			return false
 		set_follow_mode("" if _follow_mode == team_name else team_name)
 		cell.refresh_hover_stats()
@@ -626,3 +698,359 @@ func _sync_soundscape_level() -> void:
 		if p.level > max_lvl:
 			max_lvl = p.level
 	SoundManager.set_leading_level(max_lvl)
+
+# -----------------------------------------------------------------------------
+# PAUSE MENU OVERLAY & LINUX SIGUSR1 SERVER CLOCK TOGGLE
+# -----------------------------------------------------------------------------
+func _can_signal_local_server() -> bool:
+	if AppState.use_mock or OS.get_name() != "Linux":
+		return false
+	var host := AppState.server_ip.strip_edges().to_lower()
+	return host in ["localhost", "127.0.0.1", "::1", "0.0.0.0"]
+
+func _on_start_button_pressed() -> void:
+	if _server_clock_started or not _can_signal_local_server():
+		return
+	SoundManager.play_ui_click()
+	var pattern := "(^|/)zappy( .*)? -p %d( |$)" % AppState.server_port
+	var rc := OS.execute("pkill", ["-USR1", "-f", pattern])
+	if rc == 0:
+		_server_clock_started = true
+		_server_paused_by_us = false
+		start_button.hide()
+		print("[Start] Sent initial SIGUSR1 to local server (port %d) -> STARTED" % AppState.server_port)
+	else:
+		push_warning("[Start] pkill -USR1 returned %d for pattern '%s'" % [rc, pattern])
+
+func _sync_server_sigusr1(want_paused: bool) -> void:
+	if AppState.use_mock or _game_is_over:
+		return
+	if OS.get_name() != "Linux":
+		return
+	var host := AppState.server_ip.strip_edges().to_lower()
+	if not (host in ["localhost", "127.0.0.1", "::1", "0.0.0.0"]):
+		return
+	if not _server_clock_started:
+		return
+	if want_paused == _server_paused_by_us:
+		return
+	var pattern := "(^|/)zappy( .*)? -p %d( |$)" % AppState.server_port
+	var rc := OS.execute("pkill", ["-USR1", "-f", pattern])
+	if rc == 0:
+		_server_paused_by_us = want_paused
+		print("[Pause] Sent SIGUSR1 to local server (port %d) -> %s" % [AppState.server_port, "PAUSED" if want_paused else "RESUMED"])
+	else:
+		push_warning("[Pause] pkill -USR1 returned %d for pattern '%s'" % [rc, pattern])
+
+func _make_pause_riso_btn(txt_label: String, font_bold: Font, mat_direct: Material, primary: bool) -> Button:
+	var b := Button.new()
+	b.text = txt_label
+	b.focus_mode = Control.FOCUS_NONE
+	b.material = mat_direct
+	if font_bold:
+		b.add_theme_font_override("font", font_bold)
+	b.add_theme_font_size_override("font_size", 14)
+
+	var c_ink := Color(PAUSE_COV_INK.x, PAUSE_COV_INK.y, PAUSE_COV_INK.z, 1.0)
+	var c_accent := Color(PAUSE_COV_ACCENT.x, PAUSE_COV_ACCENT.y, PAUSE_COV_ACCENT.z, 1.0)
+	var c_hover := Color(PAUSE_COV_HOVER.x, PAUSE_COV_HOVER.y, PAUSE_COV_HOVER.z, 1.0)
+	var c_paper := Color(0.0, 0.0, 0.0, 1.0)
+
+	var sb_norm := StyleBoxFlat.new()
+	sb_norm.bg_color = c_accent if primary else c_paper
+	sb_norm.border_color = c_ink
+	sb_norm.set_border_width_all(2)
+	sb_norm.set_content_margin_all(5)
+	sb_norm.shadow_color = c_ink
+	sb_norm.shadow_size = 1
+	sb_norm.shadow_offset = Vector2(4.0, 4.0)
+
+	var sb_hover := StyleBoxFlat.new()
+	sb_hover.bg_color = c_hover
+	sb_hover.border_color = c_ink
+	sb_hover.set_border_width_all(2)
+	sb_hover.set_content_margin_all(5)
+	sb_hover.shadow_color = c_ink
+	sb_hover.shadow_size = 1
+	sb_hover.shadow_offset = Vector2(4.0, 4.0)
+
+	var sb_pressed := StyleBoxFlat.new()
+	sb_pressed.bg_color = c_ink
+	sb_pressed.border_color = c_ink
+	sb_pressed.set_border_width_all(2)
+	sb_pressed.set_content_margin_all(5)
+
+	b.add_theme_stylebox_override("normal", sb_norm)
+	b.add_theme_stylebox_override("hover", sb_hover)
+	b.add_theme_stylebox_override("pressed", sb_pressed)
+	b.add_theme_stylebox_override("disabled", sb_norm)
+	b.add_theme_color_override("font_color", c_ink)
+	b.add_theme_color_override("font_hover_color", c_paper)
+	b.add_theme_color_override("font_pressed_color", c_accent if primary else c_paper)
+	b.add_theme_color_override("font_disabled_color", c_ink)
+
+	b.mouse_entered.connect(func(): SoundManager.play_ui_hover())
+	b.pressed.connect(func(): SoundManager.play_ui_click())
+	return b
+
+func _setup_pause_menu() -> void:
+	if not compositor:
+		return
+	var font_bold: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+	var font_med: Font = load("res://assets/fonts/JetBrainsMono-Medium.ttf")
+
+	var mat_direct := ShaderMaterial.new()
+	mat_direct.shader = RISO_2D_SHADER
+	mat_direct.set_shader_parameter("ink0_coverage", 1.0)
+	mat_direct.set_shader_parameter("ink1_coverage", 1.0)
+	mat_direct.set_shader_parameter("ink2_coverage", 1.0)
+	mat_direct.set_shader_parameter("coverage_mode", 3) # DirectRGB
+
+	var c_ink := Color(PAUSE_COV_INK.x, PAUSE_COV_INK.y, PAUSE_COV_INK.z, 1.0)
+	var c_accent := Color(PAUSE_COV_ACCENT.x, PAUSE_COV_ACCENT.y, PAUSE_COV_ACCENT.z, 1.0)
+	var c_paper := Color(0.0, 0.0, 0.0, 1.0)
+
+	# Confine overlay to the 810x810 inner board rect so outer frame drawers stay interactive
+	_pause_layer = Control.new()
+	_pause_layer.name = "PauseOverlay"
+	_pause_layer.visible = false
+	_pause_layer.position = Vector2(135.0, 135.0)
+	_pause_layer.size = Vector2(810.0, 810.0)
+	_pause_layer.z_index = 15
+	_pause_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compositor.add_child(_pause_layer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_layer.add_child(center)
+
+	_pause_card = PanelContainer.new()
+	_pause_card.custom_minimum_size = Vector2(390.0, 0.0)
+	_pause_card.material = mat_direct
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = c_paper
+	card_sb.border_color = c_ink
+	card_sb.set_border_width_all(3)
+	card_sb.set_content_margin_all(0)
+	card_sb.shadow_color = c_ink
+	card_sb.shadow_size = 1
+	card_sb.shadow_offset = Vector2(6.0, 6.0)
+	_pause_card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(_pause_card)
+
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 0)
+	_pause_card.add_child(outer_vb)
+
+	# Header bar: GAME PAUSED + [ X ]
+	var hdr_panel := PanelContainer.new()
+	hdr_panel.material = mat_direct
+	var hdr_sb := StyleBoxFlat.new()
+	hdr_sb.bg_color = c_ink
+	hdr_sb.set_content_margin_all(10)
+	hdr_panel.add_theme_stylebox_override("panel", hdr_sb)
+	outer_vb.add_child(hdr_panel)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_panel.add_child(hdr_row)
+
+	var title_lbl := Label.new()
+	title_lbl.text = "GAME PAUSED"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_lbl.material = mat_direct
+	if font_bold:
+		title_lbl.add_theme_font_override("font", font_bold)
+	title_lbl.add_theme_font_size_override("font_size", 16)
+	title_lbl.add_theme_color_override("font_color", c_accent)
+	hdr_row.add_child(title_lbl)
+
+	var close_btn := _make_pause_riso_btn("X", font_bold, mat_direct, true)
+	close_btn.custom_minimum_size = Vector2(32.0, 28.0)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	close_btn.pressed.connect(func(): set_game_paused(false))
+	hdr_row.add_child(close_btn)
+
+	var body_margin := MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 18)
+	body_margin.add_theme_constant_override("margin_right", 18)
+	body_margin.add_theme_constant_override("margin_top", 16)
+	body_margin.add_theme_constant_override("margin_bottom", 18)
+	outer_vb.add_child(body_margin)
+
+	var body_vb := VBoxContainer.new()
+	body_vb.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vb)
+
+	# 1. Primary RESUME button
+	var resume_btn := _make_pause_riso_btn("RESUME  [SPACE / ESC]", font_bold, mat_direct, true)
+	resume_btn.custom_minimum_size = Vector2(0.0, 44.0)
+	resume_btn.add_theme_font_size_override("font_size", 15)
+	resume_btn.pressed.connect(func(): set_game_paused(false))
+	body_vb.add_child(resume_btn)
+
+	# 2. Palette stepper row
+	var pal_row := HBoxContainer.new()
+	pal_row.add_theme_constant_override("separation", 8)
+	body_vb.add_child(pal_row)
+
+	var pal_tag := Label.new()
+	pal_tag.text = "PALETTE"
+	pal_tag.custom_minimum_size = Vector2(92.0, 36.0)
+	pal_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pal_tag.material = mat_direct
+	if font_bold:
+		pal_tag.add_theme_font_override("font", font_bold)
+	pal_tag.add_theme_font_size_override("font_size", 13)
+	pal_tag.add_theme_color_override("font_color", c_ink)
+	pal_row.add_child(pal_tag)
+
+	var prev_pal := _make_pause_riso_btn("<", font_bold, mat_direct, false)
+	prev_pal.custom_minimum_size = Vector2(36.0, 36.0)
+	prev_pal.pressed.connect(func(): ColorManager.prev_palette())
+	pal_row.add_child(prev_pal)
+
+	_pause_pal_lbl = Label.new()
+	_pause_pal_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_pal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_pal_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pause_pal_lbl.material = mat_direct
+	if font_med:
+		_pause_pal_lbl.add_theme_font_override("font", font_med)
+	_pause_pal_lbl.add_theme_font_size_override("font_size", 13)
+	_pause_pal_lbl.add_theme_color_override("font_color", c_ink)
+	pal_row.add_child(_pause_pal_lbl)
+
+	var next_pal := _make_pause_riso_btn(">", font_bold, mat_direct, false)
+	next_pal.custom_minimum_size = Vector2(36.0, 36.0)
+	next_pal.pressed.connect(func(): ColorManager.next_palette())
+	pal_row.add_child(next_pal)
+
+	# 3. Audio mute row
+	var aud_row := HBoxContainer.new()
+	aud_row.add_theme_constant_override("separation", 8)
+	body_vb.add_child(aud_row)
+
+	var aud_tag := Label.new()
+	aud_tag.text = "AUDIO"
+	aud_tag.custom_minimum_size = Vector2(92.0, 36.0)
+	aud_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	aud_tag.material = mat_direct
+	if font_bold:
+		aud_tag.add_theme_font_override("font", font_bold)
+	aud_tag.add_theme_font_size_override("font_size", 13)
+	aud_tag.add_theme_color_override("font_color", c_ink)
+	aud_row.add_child(aud_tag)
+
+	_pause_audio_btn = _make_pause_riso_btn("ON  [M]", font_bold, mat_direct, false)
+	_pause_audio_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_audio_btn.custom_minimum_size = Vector2(0.0, 36.0)
+	_pause_audio_btn.pressed.connect(func():
+		SoundManager.toggle_mute()
+		_refresh_pause_menu_labels()
+	)
+	aud_row.add_child(_pause_audio_btn)
+
+	# 4. Display mode row
+	var dsp_row := HBoxContainer.new()
+	dsp_row.add_theme_constant_override("separation", 8)
+	body_vb.add_child(dsp_row)
+
+	var dsp_tag := Label.new()
+	dsp_tag.text = "DISPLAY"
+	dsp_tag.custom_minimum_size = Vector2(92.0, 36.0)
+	dsp_tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dsp_tag.material = mat_direct
+	if font_bold:
+		dsp_tag.add_theme_font_override("font", font_bold)
+	dsp_tag.add_theme_font_size_override("font_size", 13)
+	dsp_tag.add_theme_color_override("font_color", c_ink)
+	dsp_row.add_child(dsp_tag)
+
+	_pause_display_btn = _make_pause_riso_btn("WINDOWED", font_bold, mat_direct, false)
+	_pause_display_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_display_btn.custom_minimum_size = Vector2(0.0, 36.0)
+	_pause_display_btn.pressed.connect(func():
+		var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		_set_fullscreen_pillarboxed_ingame(not is_fs)
+		_refresh_pause_menu_labels()
+	)
+	dsp_row.add_child(_pause_display_btn)
+
+	var sep := Control.new()
+	sep.custom_minimum_size = Vector2(0.0, 4.0)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body_vb.add_child(sep)
+
+	# 5. Bottom navigation row: MAIN MENU | QUIT
+	var nav_row := HBoxContainer.new()
+	nav_row.add_theme_constant_override("separation", 10)
+	body_vb.add_child(nav_row)
+
+	var menu_btn := _make_pause_riso_btn("MAIN MENU", font_bold, mat_direct, false)
+	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_btn.custom_minimum_size = Vector2(0.0, 40.0)
+	menu_btn.pressed.connect(_return_to_title_screen)
+	nav_row.add_child(menu_btn)
+
+	var quit_btn := _make_pause_riso_btn("QUIT", font_bold, mat_direct, false)
+	quit_btn.custom_minimum_size = Vector2(110.0, 40.0)
+	quit_btn.pressed.connect(_quit_from_game)
+	nav_row.add_child(quit_btn)
+
+	ColorManager.palette_changed.connect(func(_p: Dictionary): _refresh_pause_menu_labels())
+	SoundManager.mute_changed.connect(func(_m: bool): _refresh_pause_menu_labels())
+	_refresh_pause_menu_labels()
+
+func _refresh_pause_menu_labels() -> void:
+	if _pause_pal_lbl:
+		var pal := ColorManager.get_palette()
+		_pause_pal_lbl.text = str(pal.get("name", "PALETTE")).to_upper()
+	if _pause_audio_btn:
+		_pause_audio_btn.text = "MUTED  [M]" if SoundManager.is_muted else "ON  [M]"
+	if _pause_display_btn:
+		var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		_pause_display_btn.text = "FULLSCREEN" if is_fs else "WINDOWED"
+
+func _set_fullscreen_pillarboxed_ingame(enable: bool) -> void:
+	var root := get_tree().root
+	RenderingServer.set_default_clear_color(Color.BLACK if enable else Color(0.06, 0.06, 0.06, 1.0))
+	if enable:
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		root.content_scale_size = Vector2i(1080, 1080)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		root.content_scale_size = Vector2i(1080, 1080)
+
+func _reset_session_state() -> void:
+	if _server_paused_by_us:
+		_sync_server_sigusr1(false)
+	_game_paused = false
+	if MockServer:
+		MockServer.stop()
+		MockServer.process_mode = Node.PROCESS_MODE_INHERIT
+	ServerConnectionManager.disconnect_from_server()
+	ProtocolParser.reset()
+	TooltipManager.hide_all()
+	FrameCellController.followed_team_name = ""
+	GameData.tiles.clear()
+	GameData.players.clear()
+	GameData.eggs.clear()
+	GameData.teams.clear()
+	GameData.leader_team = ""
+	GameData.leading_level = 0
+	SoundManager.reset_soundscape()
+
+func _return_to_title_screen() -> void:
+	_reset_session_state()
+	get_tree().change_scene_to_file(TITLE_SCENE)
+
+func _quit_from_game() -> void:
+	if _server_paused_by_us:
+		_sync_server_sigusr1(false)
+	get_tree().quit()
