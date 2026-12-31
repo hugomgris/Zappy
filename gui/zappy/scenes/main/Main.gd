@@ -36,6 +36,14 @@ var _pause_card: PanelContainer = null
 var _pause_pal_lbl: Label = null
 var _pause_audio_btn: Button = null
 var _pause_display_btn: Button = null
+var _endgame_layer: Control = null
+var _endgame_card: PanelContainer = null
+var _endgame_reopen_btn: Button = null
+var _endgame_winner_lbl: Label = null
+var _endgame_winner_sub_lbl: Label = null
+var _endgame_mascot_holder: Control = null
+var _endgame_rankings_vb: VBoxContainer = null
+var _endgame_stats_lbl: Label = null
 var _time_cell: FrameCellController = null
 var _follow_mode: String = "" # "" = off, "__LEADER__" = overall leader, or team name
 var _last_cam_xform := Transform3D.IDENTITY
@@ -61,6 +69,7 @@ func _ready() -> void:
 	_setup_ornament_layer()
 	_setup_time_cell()
 	_setup_pause_menu()
+	_setup_endgame_overlay()
 	if _camera_rig and _camera_rig.has_signal("follow_interrupted"):
 		_camera_rig.follow_interrupted.connect(func(): set_follow_mode(""))
 	_on_palette_changed(ColorManager.get_palette())
@@ -117,11 +126,10 @@ func _on_game_over(winner: String) -> void:
 	_game_is_over = true
 	if _game_paused:
 		set_game_paused(false)
+	if start_button:
+		start_button.hide()
 	SoundManager.trigger_game_over()
-	start_button.text = "Winner: %s" % winner
-	start_button.tooltip_text = "Game over — winning team: %s" % winner
-	start_button.disabled = true
-	start_button.show()
+	_show_endgame_overlay(winner)
 
 func _on_world_initialized() -> void:
 	_camera_rig.initialize_for_map(GameData.map_size)
@@ -182,7 +190,7 @@ func _input(event: InputEvent) -> void:
 	var game_offset := Vector2(135, 135)
 	var local_event := event.xformed_by(Transform2D(0, -(pp_offset + game_offset)))
 
-	if not (_pause_layer and _pause_layer.visible):
+	if not (_pause_layer and _pause_layer.visible) and not (_endgame_card and _endgame_card.visible):
 		game_sub_viewport.push_input(local_event)
 
 	if event is InputEventMouseMotion:
@@ -190,7 +198,7 @@ func _input(event: InputEvent) -> void:
 			_ornament_layer.set_cursor_pos(local_event.position)
 		_do_picking_2d(compositor_pos)
 		var board_rect := Rect2(Vector2.ZERO, Vector2(game_sub_viewport.size))
-		if (_pause_layer and _pause_layer.visible) or _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
+		if (_pause_layer and _pause_layer.visible) or (_endgame_card and _endgame_card.visible) or _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
 			_clear_3d_hover()
 		else:
 			_do_picking_3d(local_event.position)
@@ -1054,3 +1062,411 @@ func _quit_from_game() -> void:
 	if _server_paused_by_us:
 		_sync_server_sigusr1(false)
 	get_tree().quit()
+
+# -----------------------------------------------------------------------------
+# ENDGAME VICTORY OVERLAY
+# -----------------------------------------------------------------------------
+func _setup_endgame_overlay() -> void:
+	if not compositor:
+		return
+	var font_display: Font = load("res://assets/fonts/ZappyDisplay-Black.ttf")
+	var font_bold: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+	var font_med: Font = load("res://assets/fonts/JetBrainsMono-Medium.ttf")
+
+	var mat_direct := ShaderMaterial.new()
+	mat_direct.shader = RISO_2D_SHADER
+	mat_direct.set_shader_parameter("ink0_coverage", 1.0)
+	mat_direct.set_shader_parameter("ink1_coverage", 1.0)
+	mat_direct.set_shader_parameter("ink2_coverage", 1.0)
+	mat_direct.set_shader_parameter("coverage_mode", 3) # DirectRGB
+
+	var c_ink := Color(PAUSE_COV_INK.x, PAUSE_COV_INK.y, PAUSE_COV_INK.z, 1.0)
+	var c_accent := Color(PAUSE_COV_ACCENT.x, PAUSE_COV_ACCENT.y, PAUSE_COV_ACCENT.z, 1.0)
+	var c_paper := Color(0.0, 0.0, 0.0, 1.0)
+
+	_endgame_layer = Control.new()
+	_endgame_layer.name = "EndgameOverlay"
+	_endgame_layer.visible = false
+	_endgame_layer.position = Vector2(135.0, 135.0)
+	_endgame_layer.size = Vector2(810.0, 810.0)
+	_endgame_layer.z_index = 25
+	_endgame_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	compositor.add_child(_endgame_layer)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_endgame_layer.add_child(center)
+
+	_endgame_card = PanelContainer.new()
+	_endgame_card.custom_minimum_size = Vector2(640.0, 0.0)
+	_endgame_card.material = mat_direct
+	var card_sb := StyleBoxFlat.new()
+	card_sb.bg_color = c_paper
+	card_sb.border_color = c_ink
+	card_sb.set_border_width_all(3)
+	card_sb.set_content_margin_all(0)
+	card_sb.shadow_color = c_ink
+	card_sb.shadow_size = 1
+	card_sb.shadow_offset = Vector2(6.0, 6.0)
+	_endgame_card.add_theme_stylebox_override("panel", card_sb)
+	center.add_child(_endgame_card)
+
+	var outer_vb := VBoxContainer.new()
+	outer_vb.add_theme_constant_override("separation", 0)
+	_endgame_card.add_child(outer_vb)
+
+	# --- TOP HEADER: Centered Game Finished Banner + Spectate [ X ] ---
+	var hdr_panel := PanelContainer.new()
+	hdr_panel.material = mat_direct
+	var hdr_sb := StyleBoxFlat.new()
+	hdr_sb.bg_color = c_ink
+	hdr_sb.set_content_margin_all(12)
+	hdr_panel.add_theme_stylebox_override("panel", hdr_sb)
+	outer_vb.add_child(hdr_panel)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_panel.add_child(hdr_row)
+
+	var hdr_spacer := Control.new()
+	hdr_spacer.custom_minimum_size = Vector2(32.0, 28.0)
+	hdr_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hdr_row.add_child(hdr_spacer)
+
+	var title_lbl := Label.new()
+	title_lbl.text = "ASCENSION COMPLETE!"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_lbl.material = mat_direct
+	if font_display:
+		title_lbl.add_theme_font_override("font", font_display)
+	elif font_bold:
+		title_lbl.add_theme_font_override("font", font_bold)
+	title_lbl.add_theme_font_size_override("font_size", 28)
+	title_lbl.add_theme_color_override("font_color", c_accent)
+	hdr_row.add_child(title_lbl)
+
+	var close_btn := _make_pause_riso_btn("X", font_bold, mat_direct, true)
+	close_btn.custom_minimum_size = Vector2(32.0, 28.0)
+	close_btn.add_theme_font_size_override("font_size", 13)
+	close_btn.pressed.connect(func(): _set_endgame_spectate(true))
+	hdr_row.add_child(close_btn)
+
+	# --- BODY MARGIN ---
+	var body_margin := MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 18)
+	body_margin.add_theme_constant_override("margin_right", 18)
+	body_margin.add_theme_constant_override("margin_top", 16)
+	body_margin.add_theme_constant_override("margin_bottom", 18)
+	outer_vb.add_child(body_margin)
+
+	var body_vb := VBoxContainer.new()
+	body_vb.add_theme_constant_override("separation", 14)
+	body_margin.add_child(body_vb)
+
+	# --- MIDDLE TWO-COLUMN SPLIT: Left = Winner + Mascot | Right = Rankings + Stats ---
+	var mid_row := HBoxContainer.new()
+	mid_row.add_theme_constant_override("separation", 10)
+	body_vb.add_child(mid_row)
+
+	# Left Winner Spotlight (open on paper, aligned to SPECTATE BOARD column)
+	var win_vb := VBoxContainer.new()
+	win_vb.custom_minimum_size = Vector2(237.0, 272.0)
+	win_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	win_vb.add_theme_constant_override("separation", 8)
+	mid_row.add_child(win_vb)
+
+	var win_tag := Label.new()
+	win_tag.text = "WINNING TEAM"
+	win_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	win_tag.material = mat_direct
+	if font_bold:
+		win_tag.add_theme_font_override("font", font_bold)
+	win_tag.add_theme_font_size_override("font_size", 12)
+	win_tag.add_theme_color_override("font_color", c_ink)
+	win_vb.add_child(win_tag)
+
+	_endgame_mascot_holder = Control.new()
+	_endgame_mascot_holder.custom_minimum_size = Vector2(160.0, 160.0)
+	_endgame_mascot_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_endgame_mascot_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	win_vb.add_child(_endgame_mascot_holder)
+
+	_endgame_winner_lbl = Label.new()
+	_endgame_winner_lbl.text = "TEAM"
+	_endgame_winner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_endgame_winner_lbl.material = mat_direct
+	if font_display:
+		_endgame_winner_lbl.add_theme_font_override("font", font_display)
+	elif font_bold:
+		_endgame_winner_lbl.add_theme_font_override("font", font_bold)
+	_endgame_winner_lbl.add_theme_font_size_override("font_size", 26)
+	_endgame_winner_lbl.add_theme_color_override("font_color", c_ink)
+	win_vb.add_child(_endgame_winner_lbl)
+
+	_endgame_winner_sub_lbl = Label.new()
+	_endgame_winner_sub_lbl.text = "LVL 8"
+	_endgame_winner_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_endgame_winner_sub_lbl.material = mat_direct
+	if font_bold:
+		_endgame_winner_sub_lbl.add_theme_font_override("font", font_bold)
+	_endgame_winner_sub_lbl.add_theme_font_size_override("font_size", 12)
+	_endgame_winner_sub_lbl.add_theme_color_override("font_color", c_ink)
+	win_vb.add_child(_endgame_winner_sub_lbl)
+
+	# Right Column: Team Rankings + Match Stats
+	var right_vb := VBoxContainer.new()
+	right_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vb.add_theme_constant_override("separation", 8)
+	mid_row.add_child(right_vb)
+
+	var rank_hdr := Label.new()
+	rank_hdr.text = "── TEAM RANKINGS ──"
+	rank_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rank_hdr.material = mat_direct
+	if font_bold:
+		rank_hdr.add_theme_font_override("font", font_bold)
+	rank_hdr.add_theme_font_size_override("font_size", 14)
+	rank_hdr.add_theme_color_override("font_color", c_ink)
+	right_vb.add_child(rank_hdr)
+
+	_endgame_rankings_vb = VBoxContainer.new()
+	_endgame_rankings_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_endgame_rankings_vb.add_theme_constant_override("separation", 4)
+	right_vb.add_child(_endgame_rankings_vb)
+
+	var stats_panel := PanelContainer.new()
+	stats_panel.material = mat_direct
+	var stats_sb := StyleBoxFlat.new()
+	stats_sb.bg_color = c_paper
+	stats_sb.border_color = c_ink
+	stats_sb.set_border_width_all(2)
+	stats_sb.set_content_margin_all(8)
+	stats_panel.add_theme_stylebox_override("panel", stats_sb)
+	right_vb.add_child(stats_panel)
+
+	_endgame_stats_lbl = Label.new()
+	_endgame_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_endgame_stats_lbl.material = mat_direct
+	if font_med:
+		_endgame_stats_lbl.add_theme_font_override("font", font_med)
+	_endgame_stats_lbl.add_theme_font_size_override("font_size", 12)
+	_endgame_stats_lbl.add_theme_color_override("font_color", c_ink)
+	stats_panel.add_child(_endgame_stats_lbl)
+
+	# --- BOTTOM ACTION BUTTONS ---
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	body_vb.add_child(btn_row)
+
+	var spectate_btn := _make_pause_riso_btn("SPECTATE BOARD", font_bold, mat_direct, false)
+	spectate_btn.custom_minimum_size = Vector2(237.0, 42.0)
+	spectate_btn.pressed.connect(func(): _set_endgame_spectate(true))
+	btn_row.add_child(spectate_btn)
+
+	var menu_btn := _make_pause_riso_btn("MAIN MENU", font_bold, mat_direct, false)
+	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_btn.custom_minimum_size = Vector2(0.0, 42.0)
+	menu_btn.pressed.connect(_return_to_title_screen)
+	btn_row.add_child(menu_btn)
+
+	var quit_btn := _make_pause_riso_btn("QUIT", font_bold, mat_direct, false)
+	quit_btn.custom_minimum_size = Vector2(110.0, 42.0)
+	quit_btn.pressed.connect(_quit_from_game)
+	btn_row.add_child(quit_btn)
+
+	# Floating pill to reopen the Victory Card while spectating
+	_endgame_reopen_btn = _make_pause_riso_btn("SHOW RESULTS", font_bold, mat_direct, true)
+	_endgame_reopen_btn.visible = false
+	_endgame_reopen_btn.size = Vector2(180.0, 40.0)
+	_endgame_reopen_btn.position = Vector2((810.0 - 180.0) * 0.5, 810.0 - 56.0)
+	_endgame_reopen_btn.pressed.connect(func(): _set_endgame_spectate(false))
+	_endgame_layer.add_child(_endgame_reopen_btn)
+
+func _set_endgame_spectate(spectating: bool) -> void:
+	if _endgame_card:
+		_endgame_card.visible = not spectating
+	if _endgame_reopen_btn:
+		_endgame_reopen_btn.visible = spectating
+
+func _resolve_mascot_name_for_team(team_name: String) -> String:
+	var mascots := ["Piry", "Cuby", "Bally", "Octy", "Cily", "Plusy"]
+	var pm := get_node_or_null("PlayerManager")
+	if pm and pm.has_method("get_team_name_for_mascot"):
+		for m in mascots:
+			if str(pm.get_team_name_for_mascot(m)) == team_name:
+				return m
+	for m in mascots:
+		if team_name.to_lower() == m.to_lower():
+			return m
+	var keys := GameData.teams.keys()
+	var idx := keys.find(team_name)
+	if idx >= 0 and idx < mascots.size():
+		return mascots[idx]
+	return "Piry"
+
+func _populate_endgame_mascot(team_name: String) -> void:
+	if not _endgame_mascot_holder:
+		return
+	for c in _endgame_mascot_holder.get_children():
+		c.queue_free()
+
+	var mascot_name := _resolve_mascot_name_for_team(team_name)
+	var cell_node := get_node_or_null("PostProcessing/Compositor/FrameRoot/Left/%s" % mascot_name)
+	var src_anim: AnimatedSprite2D = null
+	if cell_node:
+		src_anim = cell_node.get_node_or_null("Animations/%s" % mascot_name) as AnimatedSprite2D
+		if src_anim == null:
+			var anims := cell_node.get_node_or_null("Animations")
+			if anims:
+				for ch in anims.get_children():
+					if ch is AnimatedSprite2D and ch.visible:
+						src_anim = ch
+						break
+
+	if src_anim == null:
+		return
+
+	var spr := AnimatedSprite2D.new()
+	spr.sprite_frames = src_anim.sprite_frames
+	spr.animation = src_anim.animation
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.material = src_anim.material
+	spr.position = Vector2(80.0, 80.0)
+	# Match frame proportions (~148px visual size inside the 160x160 holder)
+	spr.scale = Vector2(0.145, 0.145)
+	spr.play()
+	_endgame_mascot_holder.add_child(spr)
+
+func _show_endgame_overlay(winner: String) -> void:
+	if not _endgame_layer:
+		return
+	_clear_3d_hover()
+
+	var font_bold: Font = load("res://assets/fonts/JetBrainsMono-ExtraBold.ttf")
+	var font_med: Font = load("res://assets/fonts/JetBrainsMono-Medium.ttf")
+	var mat_direct := ShaderMaterial.new()
+	mat_direct.shader = RISO_2D_SHADER
+	mat_direct.set_shader_parameter("ink0_coverage", 1.0)
+	mat_direct.set_shader_parameter("ink1_coverage", 1.0)
+	mat_direct.set_shader_parameter("ink2_coverage", 1.0)
+	mat_direct.set_shader_parameter("coverage_mode", 3)
+	var c_ink := Color(PAUSE_COV_INK.x, PAUSE_COV_INK.y, PAUSE_COV_INK.z, 1.0)
+	var c_accent := Color(PAUSE_COV_ACCENT.x, PAUSE_COV_ACCENT.y, PAUSE_COV_ACCENT.z, 1.0)
+
+	# Aggregate per-team stats
+	var team_stats: Array[Dictionary] = []
+	var all_teams: Dictionary = {}
+	for t_key in GameData.teams.keys():
+		all_teams[str(t_key)] = true
+	if not winner.is_empty():
+		all_teams[winner] = true
+
+	var total_alive := 0
+	var total_food := 0
+	var total_stones := 0
+
+	for t_name in all_teams.keys():
+		var alive := 0
+		var max_lvl := 0
+		var food := 0
+		var stones := 0
+		for pl in GameData.players.values():
+			if str(pl.team) == t_name:
+				alive += 1
+				max_lvl = maxi(max_lvl, int(pl.level))
+				food += int(pl.inventory.get("nourriture", 0))
+				for r_name in GameConfig.RESOURCE_NAMES:
+					if r_name != "nourriture":
+						stones += int(pl.inventory.get(r_name, 0))
+		total_alive += alive
+		total_food += food
+		total_stones += stones
+		team_stats.append({
+			"name": t_name,
+			"is_winner": (t_name == winner),
+			"alive": alive,
+			"max_lvl": max_lvl,
+			"food": food,
+			"stones": stones,
+		})
+
+	team_stats.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a["is_winner"] != b["is_winner"]:
+			return a["is_winner"]
+		if int(a["max_lvl"]) != int(b["max_lvl"]):
+			return int(a["max_lvl"]) > int(b["max_lvl"])
+		if int(a["alive"]) != int(b["alive"]):
+			return int(a["alive"]) > int(b["alive"])
+		return (int(a["stones"]) + int(a["food"])) > (int(b["stones"]) + int(b["food"]))
+	)
+
+	# Populate left Winner Spotlight
+	_endgame_winner_lbl.text = winner.to_upper() if not winner.is_empty() else "VICTORY"
+	var win_alive := 0
+	var win_lvl := 8
+	for st in team_stats:
+		if st["is_winner"]:
+			win_alive = int(st["alive"])
+			win_lvl = maxi(int(st["max_lvl"]), 8)
+			break
+	_endgame_winner_sub_lbl.text = "LVL %d  •  %d ALIVE" % [win_lvl, win_alive]
+	_populate_endgame_mascot(winner)
+
+	# Populate right Team Rankings table
+	for c in _endgame_rankings_vb.get_children():
+		c.queue_free()
+
+	var header_lbl := Label.new()
+	header_lbl.text = " #  TEAM        LVL  ALV  FOOD  STN"
+	header_lbl.material = mat_direct
+	if font_bold:
+		header_lbl.add_theme_font_override("font", font_bold)
+	header_lbl.add_theme_font_size_override("font_size", 12)
+	header_lbl.add_theme_color_override("font_color", c_ink)
+	_endgame_rankings_vb.add_child(header_lbl)
+
+	for i in range(team_stats.size()):
+		var st: Dictionary = team_stats[i]
+		var t_short: String = str(st["name"]).to_upper().left(10).rpad(10)
+		var row_txt := "%2d  %s  %2d   %2d   %4d  %3d" % [
+			i + 1, t_short, int(st["max_lvl"]), int(st["alive"]), int(st["food"]), int(st["stones"])
+		]
+		var row_panel := PanelContainer.new()
+		row_panel.material = mat_direct
+		var rsb := StyleBoxFlat.new()
+		rsb.bg_color = c_accent if st["is_winner"] else Color(0.0, 0.0, 0.0, 0.0)
+		rsb.set_content_margin_all(3)
+		row_panel.add_theme_stylebox_override("panel", rsb)
+
+		var r_lbl := Label.new()
+		r_lbl.text = row_txt
+		r_lbl.material = mat_direct
+		if font_bold and st["is_winner"]:
+			r_lbl.add_theme_font_override("font", font_bold)
+		elif font_med:
+			r_lbl.add_theme_font_override("font", font_med)
+		r_lbl.add_theme_font_size_override("font_size", 12)
+		r_lbl.add_theme_color_override("font_color", c_ink)
+		row_panel.add_child(r_lbl)
+		_endgame_rankings_vb.add_child(row_panel)
+
+	# Populate Match Summary Stats
+	var map_food := 0
+	var map_stones := 0
+	for tile in GameData.tiles.values():
+		map_food += int(tile.resources.get("nourriture", 0))
+		for r_name in GameConfig.RESOURCE_NAMES:
+			if r_name != "nourriture":
+				map_stones += int(tile.resources.get(r_name, 0))
+
+	_endgame_stats_lbl.text = "BOARD: %dx%d  •  SURVIVORS: %d
+HELD:  %d FOOD  |  %d STONES
+MAP:   %d FOOD  |  %d STONES" % [
+		GameData.map_size.x, GameData.map_size.y, total_alive,
+		total_food, total_stones, map_food, map_stones
+	]
+
+	_endgame_layer.visible = true
+	_set_endgame_spectate(false)
