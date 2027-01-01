@@ -20,7 +20,7 @@ struct RallyTracker {
 	int64_t lastRallyVisionMs = 0;
 	int64_t passiveIncantUntilMs = 0;
 	int64_t lastForkCustomMs = 0;
-	int64_t lastPingSentMs = 0;
+	int64_t lastPingSentMs = -1;
 	bool passiveKoPending = false;
 	bool forceForkNext = false;
 	int childrenSpawned = 0;
@@ -335,21 +335,6 @@ void Behavior::tick(int64_t nowMs) {
 	}
 	if (hasCommandInFlight() || !_sender.idle() || !_deferred.empty()) return;
 
-	{
-		auto& tr = g_rallyTrackers[this];
-		if ((_aiState == AIState::CollectFood || _aiState == AIState::CollectStones) &&
-			(tr.lastPingSentMs == 0 || nowMs - tr.lastPingSentMs > 4500) &&
-			!hasCommandInFlight() && _sender.pendingCount() == 0) {
-			tr.lastPingSentMs = nowMs;
-			_commandInFlight = true;
-			submitCommand(
-				std::string("broadcast ") + "PING:" + _teamName + ":" +
-				std::to_string(tr.selfId) + ":" + std::to_string(_state.player.level),
-				[this](const ServerMessage&) { _commandInFlight = false; });
-			return;
-		}
-	}
-
 	if (nowMs - _lastInventoryRefreshMs > 1500) {
 		_lastInventoryRefreshMs = nowMs;
 		if (!isInventoryStale() && !hasCommandInFlight()) {
@@ -372,8 +357,8 @@ void Behavior::tick(int64_t nowMs) {
 
 	// Poll connect_nbr opportunistically every 600ms so hatched eggs are claimed before starving
 	if (_forkInProgress && !_connectNbrInFlight && _sender.pendingCount() == 0 &&
-		nowMs - _lastHatchPollMs >= 600 &&
-		_aiState != AIState::Incantating && _aiState != AIState::Rallying) {
+		nowMs - _lastHatchPollMs >= 2000 &&
+		_aiState != AIState::Incantating && _aiState != AIState::Rallying && _aiState != AIState::CollectFood) {
 		tickWaitingForHatch(nowMs);
 		return;
 	}
@@ -390,6 +375,21 @@ void Behavior::tick(int64_t nowMs) {
 		setInventoryStale();
 		setVisionStale();
 		return;
+	}
+
+	{
+		auto& tr = g_rallyTrackers[this];
+		if (nowMs > 0 && !_forkInProgress && _state.player.food() >= FOOD_CRITICAL && (_aiState == AIState::CollectFood || _aiState == AIState::CollectStones) &&
+			(tr.lastPingSentMs < 0 || nowMs - tr.lastPingSentMs > 4500) &&
+			!hasCommandInFlight() && _sender.pendingCount() == 0) {
+			tr.lastPingSentMs = nowMs;
+			_commandInFlight = true;
+			submitCommand(
+				std::string("broadcast ") + "PING:" + _teamName + ":" +
+				std::to_string(tr.selfId) + ":" + std::to_string(_state.player.level),
+				[this](const ServerMessage&) { _commandInFlight = false; });
+			return;
+		}
 	}
 
 	switch (_aiState) {
@@ -502,8 +502,13 @@ void Behavior::tickCollectFood() {
 	int foodTarget = (_stonesReady) ? foodRallyForLevel(_state.player.level) : std::max(FOOD_SAFE, foodSafeForLevel(_state.player.level));
 	if (_state.player.inventory.nourriture >= foodTarget) {
 		_stonesReady = false;
-		_aiState = AIState::CollectStones;
 		clearNavPlan();
+		if (_forkInProgress) {
+			_aiState = AIState::WaitingForHatch;
+			tickWaitingForHatch(_lastTickMs);
+			return;
+		}
+		_aiState = AIState::CollectStones;
 		return;
 	}
 
@@ -1233,7 +1238,7 @@ void Behavior::tickForking() {
 			_pendingEggCount++;
 			_forkInProgress   = true;
 			g_rallyTrackers[this].hatchPolls = 0;
-			_aiState          = AIState::CollectStones;
+			_aiState          = AIState::WaitingForHatch;
 		} else {
 			Logger::warn("Behavior: fork KO - back to CollectStones");
 			_forkInProgress = false;
@@ -1255,7 +1260,7 @@ void Behavior::tickWaitingForHatch(int64_t nowMs) {
 	// Polling cadence is an I/O budget, not an estimate of game-time progress.
 	// Without a player clock/t query, a pause or slow hatch has no safe deadline.
 
-	if (nowMs - _lastHatchPollMs < 600)
+	if (nowMs - _lastHatchPollMs < 2000)
 		return;
 
 	_lastHatchPollMs = nowMs;
@@ -1685,7 +1690,7 @@ bool Behavior::shouldFork() const {
 	if (_state.player.level < 2)						return false;
 	if (_state.player.level >= 8)						return false;
 	auto& tr = g_rallyTrackers[this];
-	if (tr.lastPingSentMs == 0 || (_lastTickMs - tr.lastPingSentMs < 1500 && tr.activeTeamPeers.empty())) return false;
+	if (tr.lastPingSentMs < 0 || (_lastTickMs - tr.lastPingSentMs < 1500 && tr.activeTeamPeers.empty())) return false;
 	int totalPeers = tr.countActivePeers(_lastTickMs);
 	// Hard ceiling: 9 active teammates + self = 10 total players per team (enough for a 2nd wave to catch up to L6!)
 	if (totalPeers >= 9)								return false;
