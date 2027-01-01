@@ -1333,9 +1333,21 @@ func _populate_endgame_mascot(team_name: String) -> void:
 	spr.animation = src_anim.animation
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	spr.material = src_anim.material
-	spr.position = Vector2(80.0, 80.0)
-	# Match frame proportions (~148px visual size inside the 160x160 holder)
-	spr.scale = Vector2(0.145, 0.145)
+	# Keep regular mascot width (~148px) and let the holder/card grow vertically for tall mascots (Cily)
+	var target_w := 148.0
+	var max_h := 450.0
+	var fit_scale := 0.145
+	var holder_h := 160.0
+	if spr.sprite_frames and spr.sprite_frames.has_animation(spr.animation):
+		var frame_tex := spr.sprite_frames.get_frame_texture(spr.animation, 0)
+		if frame_tex:
+			var tsz := frame_tex.get_size()
+			if tsz.x > 0.0 and tsz.y > 0.0:
+				fit_scale = minf(target_w / tsz.x, max_h / tsz.y)
+				holder_h = maxf(160.0, ceil(tsz.y * fit_scale) + 12.0)
+	_endgame_mascot_holder.custom_minimum_size = Vector2(160.0, holder_h)
+	spr.position = Vector2(80.0, holder_h * 0.5)
+	spr.scale = Vector2(fit_scale, fit_scale)
 	spr.play()
 	_endgame_mascot_holder.add_child(spr)
 
