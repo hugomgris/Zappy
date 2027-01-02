@@ -54,6 +54,9 @@ func _ready() -> void:
 	_boot_root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	_boot_root.content_scale_size = Vector2i(1080, 1080)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame_root := get_node_or_null("PostProcessing/Compositor/FrameRoot") as Control
+	if frame_root:
+		frame_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	
 	TooltipManager.initialize($PostProcessing/Compositor/Tooltips)
 	GameData.world_initialized.connect(_on_world_initialized, CONNECT_ONE_SHOT)
@@ -190,7 +193,7 @@ func _input(event: InputEvent) -> void:
 	var game_offset := Vector2(135, 135)
 	var local_event := event.xformed_by(Transform2D(0, -(pp_offset + game_offset)))
 
-	if not (_pause_layer and _pause_layer.visible) and not (_endgame_card and _endgame_card.visible):
+	if not (_pause_layer and _pause_layer.visible) and not (_endgame_card and _endgame_card.is_visible_in_tree()):
 		game_sub_viewport.push_input(local_event)
 
 	if event is InputEventMouseMotion:
@@ -198,7 +201,7 @@ func _input(event: InputEvent) -> void:
 			_ornament_layer.set_cursor_pos(local_event.position)
 		_do_picking_2d(compositor_pos)
 		var board_rect := Rect2(Vector2.ZERO, Vector2(game_sub_viewport.size))
-		if (_pause_layer and _pause_layer.visible) or (_endgame_card and _endgame_card.visible) or _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
+		if (_pause_layer and _pause_layer.visible) or (_endgame_card and _endgame_card.is_visible_in_tree()) or _hovered_cell != null or not _tooltips_enabled or not board_rect.has_point(local_event.position):
 			_clear_3d_hover()
 		else:
 			_do_picking_3d(local_event.position)
