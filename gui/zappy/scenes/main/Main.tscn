@@ -18,7 +18,7 @@
 [ext_resource type="Texture2D" uid="uid://cdfkooakqgvd" path="res://assets/animations/resources/thystame_animation.png" id="9_jsdfw"]
 [ext_resource type="Texture2D" uid="uid://drv5ia4xelgm5" path="res://assets/animations/resources/nourriture_animation.png" id="10_grv7h"]
 [ext_resource type="Texture2D" uid="uid://cllf2ct16llvt" path="res://assets/animations/resources/sibur_animation.png" id="10_u8lgh"]
-[ext_resource type="PackedScene" uid="uid://bxe8mg447gnv3" path="res://scenes/ui/TooltipManager.tscn" id="15_tck0d"]
+[ext_resource type="PackedScene" uid="uid://bxe8mg447gnv3" path="res://scenes/ui/TooltipOverlay.tscn" id="15_tck0d"]
 [ext_resource type="PackedScene" uid="uid://bj8rhb1fd0s8w" path="res://scenes/ui/FrameCellVertical.tscn" id="16_d8523"]
 [ext_resource type="PackedScene" uid="uid://f72y4kiqr1mk" path="res://scenes/ui/FrameCellHorizontal.tscn" id="16_yub1f"]
 [ext_resource type="PackedScene" uid="uid://ocjk8ia50dih" path="res://scenes/ui/FrameCell.tscn" id="21_yub1f"]
